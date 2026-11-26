@@ -20,9 +20,12 @@ const BAR_PAD: i32 = 10;
 const ITEM_GAP: i32 = 6;
 /// Gap between the dock and the bottom of the work area (above the taskbar).
 const BOTTOM_GAP: i32 = 10;
-/// Extra window height reserved while the context menu is open: the menu opens
-/// above the shelf, and a 98px window would clip it.
+/// Room above the shelf that the context menu occupies. It is reserved
+/// permanently: resizing the window on demand makes the WebView paint its old
+/// frame at the top of the taller client area, which reads as a flicker.
 const MENU_SPACE: i32 = 120;
+/// Interactive strip at the bottom of the window (shelf plus magnified icons).
+const BASE_HEIGHT: i32 = ICON_BOX * 2 + BAR_PAD;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,9 +58,7 @@ pub fn window_size(item_count: usize, magnification: f32) -> (i32, i32) {
     let count = item_count.max(1) as i32;
     let content = BAR_PAD * 2 + count * ICON_BOX + (count - 1).max(0) * ITEM_GAP;
     let slack = ((magnification - 1.0).max(0.0) * ICON_BOX as f32).round() as i32;
-    // Enough room above the bar for a magnified icon.
-    let height = ICON_BOX * 2 + BAR_PAD;
-    (content + slack * 2, height)
+    (content + slack * 2, BASE_HEIGHT + MENU_SPACE)
 }
 
 fn pretty_name(path: &str) -> String {
@@ -214,6 +215,11 @@ pub fn ensure_window(app: &AppHandle) -> Result<()> {
     // A dock must never take focus away from the app the user is typing in.
     shell::set_no_activate(hwnd, true)?;
     shell::set_topmost(hwnd, true)?;
+    // The reserved menu area is dead space unless a menu is open.
+    if let Err(err) = shell::install_passthrough_region(&window, BASE_HEIGHT) {
+        tracing::warn!("dock hit-test hook failed: {err:#}");
+    }
+    shell::set_passthrough(true);
 
     tracing::info!(items = count, width, height, "dock window created");
     Ok(())
@@ -229,29 +235,27 @@ fn apply_geometry(app: &AppHandle, window: &tauri::WebviewWindow, width: i32, he
     let phys_x = primary.work_left + (((work_w - width) as f64 / 2.0).max(0.0) * scale).round() as i32;
     let phys_y =
         primary.work_top + (((work_h - height - BOTTOM_GAP) as f64).max(0.0) * scale).round() as i32;
+    let phys_w = (width as f64 * scale).round() as i32;
+    let phys_h = (height as f64 * scale).round() as i32;
 
-    if let Err(err) = window.set_size(tauri::LogicalSize::new(width as f64, height as f64)) {
-        tracing::warn!("dock resize failed: {err}");
-    }
-    if let Err(err) = window.set_position(tauri::PhysicalPosition::new(phys_x, phys_y)) {
-        tracing::warn!("dock move failed: {err}");
+    // One atomic call: the dock is bottom-anchored, so resizing and moving are
+    // only correct together (see shell::set_bounds).
+    match shell::hwnd_of(window) {
+        Ok(hwnd) => {
+            if let Err(err) = shell::set_bounds(hwnd, phys_x, phys_y, phys_w, phys_h) {
+                tracing::warn!("dock bounds failed: {err}");
+            }
+        }
+        Err(err) => tracing::warn!("dock hwnd unavailable: {err}"),
     }
     let _ = app;
 }
 
-/// Grows or shrinks the window so the context menu fits. The bar is bottom
-/// anchored, so the extra space appears above it and nothing moves on screen.
-pub fn fit_menu(app: &AppHandle, open: bool) {
-    let state = app.state::<AppState>();
-    let dock = state.config.read(|cfg| cfg.dock.clone());
-    let Some(window) = app.get_webview_window("dock") else {
-        return;
-    };
-    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
-    let count = snapshot(&dock, dark).items.len();
-    let (width, height) = window_size(count, dock.magnification);
-    let extra = if open { MENU_SPACE } else { 0 };
-    apply_geometry(app, &window, width, height + extra);
+/// The menu lives in the permanently reserved area above the shelf, so opening
+/// it only flips hit-testing: the window never resizes, and therefore never
+/// paints a stale frame (which was the visible "jump" on right-click).
+pub fn fit_menu(_app: &AppHandle, open: bool) {
+    shell::set_passthrough(!open);
 }
 
 /// Re-evaluates running state and pushes a new snapshot when it changed.

@@ -1,10 +1,14 @@
 //! Desktop-shell behaviour: pinning to the bottom of the z-order, suppressing
 //! activation, click-through toggling, and the probes used to verify all three.
 
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+
 use anyhow::{anyhow, Result};
 use tauri::WebviewWindow;
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, HTTRANSPARENT, WM_NCHITTEST,
     GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetTopWindow, IsWindowVisible,
     SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GW_HWNDNEXT, HWND_BOTTOM, HWND_NOTOPMOST,
     HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
@@ -101,6 +105,26 @@ pub fn is_topmost(hwnd: HWND) -> bool {
     ex_style(hwnd) & WS_EX_TOPMOST_F != 0
 }
 
+/// Moves and resizes in one `SetWindowPos`.
+///
+/// Calling `set_size` and then `set_position` leaves the window in an
+/// intermediate state for a frame: with a bottom-anchored layout the content
+/// visibly jumps down and back, which reads as a flicker.
+pub fn set_bounds(hwnd: HWND, x: i32, y: i32, width: i32, height: i32) -> Result<()> {
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        )?;
+    }
+    Ok(())
+}
+
 /// Toggles `WS_EX_NOACTIVATE` (+ `WS_EX_TOOLWINDOW` so it stays out of Alt+Tab).
 ///
 /// Edit mode has to clear it: an unactivatable window cannot start a system drag
@@ -143,7 +167,8 @@ pub fn set_click_through(hwnd: HWND, enabled: bool) -> Result<()> {
 }
 
 pub fn set_visible_no_activate(hwnd: HWND) -> Result<()> {
-    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, HTTRANSPARENT, WM_NCHITTEST,ShowWindow, SW_SHOWNOACTIVATE};
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
@@ -236,4 +261,54 @@ pub fn facts(hwnd: HWND) -> WindowFacts {
         z_total,
         rect: window_rect(hwnd).map(|r| (r.left, r.top, r.right, r.bottom)),
     }
+}
+
+/// Height (from the window bottom) that stays interactive. Everything above it
+/// is transparent dead space and must let clicks through to whatever is behind.
+static HIT_HEIGHT: AtomicI32 = AtomicI32::new(0);
+/// False while the dock's context menu is open, so its buttons receive clicks.
+static PASSTHROUGH: AtomicBool = AtomicBool::new(true);
+
+unsafe extern "system" fn dock_hit_test(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if msg == WM_NCHITTEST && PASSTHROUGH.load(Ordering::Relaxed) {
+        let x = (lparam.0 & 0xFFFF) as i16 as i32;
+        let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_ok() {
+            let local_y = y - rect.top;
+            let height = rect.bottom - rect.top;
+            if local_y < height - HIT_HEIGHT.load(Ordering::Relaxed) {
+                return LRESULT(HTTRANSPARENT as isize);
+            }
+        }
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+/// Makes the empty part of a window click-through while keeping its bottom
+/// `hit_height` pixels interactive.
+///
+/// The dock reserves room above the shelf for its context menu. Resizing the
+/// window to reveal that room makes the WebView draw the old frame at the top of
+/// the taller client area for one frame ("the dock jumps up and back"), so the
+/// window keeps a fixed size and only hit-testing changes.
+pub fn install_passthrough_region(window: &WebviewWindow, hit_height: i32) -> Result<()> {
+    let hwnd = hwnd_of(window)?;
+    HIT_HEIGHT.store(hit_height, Ordering::Relaxed);
+    unsafe {
+        SetWindowSubclass(hwnd, Some(dock_hit_test), 0x6C64, 0).ok()?;
+    }
+    Ok(())
+}
+
+/// Disables the transparent region while a popup lives inside it.
+pub fn set_passthrough(enabled: bool) {
+    PASSTHROUGH.store(enabled, Ordering::Relaxed);
 }

@@ -53,10 +53,12 @@ export function DockRoot() {
     document.documentElement.dataset.theme = state.dark ? "dark" : "light";
   }, [state]);
 
-  // The menu opens above the shelf, so the window has to grow while it is open.
+  // The menu opens above the shelf, so the window has to grow first: showing it
+  // in an unsized window clips it for a frame, which looks like a stutter.
   const openMenu = useCallback((item: DockItem, x: number) => {
-    setMenu({ item, x });
-    void invoke("dock_set_menu", { open: true });
+    void invoke("dock_set_menu", { open: true })
+      .catch((err: unknown) => console.warn("dock_set_menu failed", err))
+      .finally(() => setMenu({ item, x }));
   }, []);
 
   const closeMenu = useCallback(() => {
