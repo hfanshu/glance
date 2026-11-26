@@ -12,7 +12,8 @@
 | 阶段 | **M0 技术验证已完成**，进入 M1 外壳与配置 |
 | 代码 | 可运行：Tauri 2 外壳 + `platform/win` 底层 + 4 个真实组件 |
 | M0 结论 | [spikes/m0/REPORT.md](spikes/m0/REPORT.md)（五条验收全绿；材质走「壁纸采样」合成磨砂） |
-| 截图 | `spikes/m0/shots/`（五种材质对比） |
+| M1 已有 | 编辑态（`Ctrl+Alt+E` 进出、`Esc` 退出）、拖拽 + 8px 网格吸附 + 原子持久化、每卡片选项面板（尺寸 / 显示秒数 / 锁定位置）、显示器变化按锚点重排 |
+| 截图 | `spikes/m0/shots/`（五种材质） · `docs/shots/`（编辑态与选项面板） |
 | 更新时间 | 2026-11-26 |
 
 已核对的本机环境：
@@ -32,6 +33,17 @@ pnpm install
 ```
 
 `-Top` 会让组件临时置顶，便于在全屏窗口之上截图；`-Material <wallpaper|dwm|blur|acrylic|mica|solid>` 切换材质。
+
+编辑模式（`Ctrl+Alt+E` 进出，`Esc` 退出）：
+
+| 操作 | 说明 |
+| --- | --- |
+| 拖拽 | 按住卡片顶部横条移动，松手吸附到 8px 网格并原子写回配置 |
+| `⋯` 选项 | 尺寸（小/中/大）、时钟显示秒数、锁定位置 |
+| 锁定 | 锁定的卡片不显示拖拽条、拖不动，顶部显示锁图标 |
+
+开发辅助环境变量：`GLANCE_MODE=edit` 直接以编辑态启动、`GLANCE_ON_TOP=1` 置顶（截图用）、
+`GLANCE_MATERIAL=<材质>` 覆盖材质、`GLANCE_DIAG=1` 每 4s 写 `%LOCALAPPDATA%\Glance\diag.json`。
 
 ---
 

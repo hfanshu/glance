@@ -7,9 +7,11 @@ import {
   getBootstrap,
   getWallpaper,
   setMode as setModeCommand,
+  updateWidget,
   type Bootstrap,
   type ShellMode,
   type Telemetry,
+  type WidgetConfig,
 } from "../lib/ipc";
 import { useShellStore } from "../lib/store";
 import { widgetRegistry } from "../widgets/registry";
@@ -22,6 +24,7 @@ interface WidgetRootProps {
 
 export function WidgetRoot({ kind, id }: WidgetRootProps) {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [widget, setWidget] = useState<WidgetConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const mode = useShellStore((state) => state.mode);
@@ -33,37 +36,15 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
       .then((payload) => {
         setBootstrap(payload);
         setMode(payload.mode);
+        setWidget(payload.config.widgets.find((entry) => entry.id === id) ?? null);
       })
       .catch((err: unknown) => {
         console.error("bootstrap failed", err);
         setError(String(err));
       });
-  }, [setMode]);
+  }, [id, setMode]);
 
-  useEffect(() => {
-    // Only windows that render the numbers pay for parsing the telemetry stream.
-    if (kind !== "sysmon") return;
-    let disposed = false;
-    const unlisteners: Array<() => void> = [];
-
-    void Promise.all([
-      listen<Telemetry>(EVENTS.telemetry, (event) => setTelemetry(event.payload)),
-      listen<{ mode: ShellMode }>(EVENTS.shellState, (event) => setMode(event.payload.mode)),
-    ]).then((handles) => {
-      if (disposed) {
-        handles.forEach((off) => off());
-      } else {
-        unlisteners.push(...handles);
-      }
-    });
-
-    return () => {
-      disposed = true;
-      unlisteners.forEach((off) => off());
-    };
-  }, [kind, setMode, setTelemetry]);
-
-  // Shell-state is cheap and every window needs it (edit-mode affordances).
+  // Shell state drives the edit-mode affordances in every window.
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
@@ -78,6 +59,21 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
       unlisteners.forEach((off) => off());
     };
   }, [setMode]);
+
+  // Only the window that renders the numbers pays for the telemetry stream.
+  useEffect(() => {
+    if (kind !== "sysmon") return;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    void listen<Telemetry>(EVENTS.telemetry, (event) => setTelemetry(event.payload)).then((off) => {
+      if (disposed) off();
+      else unlisteners.push(off);
+    });
+    return () => {
+      disposed = true;
+      unlisteners.forEach((off) => off());
+    };
+  }, [kind, setTelemetry]);
 
   // Esc leaves edit mode (docs/01 §5.1).
   useEffect(() => {
@@ -116,17 +112,28 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
     if (!usesWallpaper) return;
     let disposed = false;
     const unlisteners: Array<() => void> = [];
-
     void listen(EVENTS.wallpaperRefresh, () => refreshWallpaper()).then((off) => {
       if (disposed) off();
       else unlisteners.push(off);
     });
-
     return () => {
       disposed = true;
       unlisteners.forEach((off) => off());
     };
   }, [usesWallpaper, refreshWallpaper]);
+
+  const applyPatch = useCallback(
+    (patch: Record<string, unknown>) => {
+      void updateWidget(id, patch)
+        .then((updated) => {
+          setWidget(updated);
+          // A size change moves the card rectangle, so the crop is stale.
+          if (patch.size !== undefined) refreshWallpaper();
+        })
+        .catch((err: unknown) => console.warn("update_widget failed", err));
+    },
+    [id, refreshWallpaper],
+  );
 
   if (error) {
     return (
@@ -139,25 +146,24 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
     );
   }
 
-  if (!bootstrap) {
+  if (!bootstrap || !widget) {
     // Keep the window transparent until the first frame is ready.
     return null;
   }
 
-  const widget = bootstrap.config.widgets.find((entry) => entry.id === id);
-  const size = widget?.size ?? "md";
   const entry = widgetRegistry[kind] ?? widgetRegistry.clock;
   const Widget = entry.Component;
+  const options = (widget.options ?? null) as Record<string, unknown> | null;
 
   return (
     <div
       className="box-border h-full w-full"
       style={{ padding: SHADOW_PAD }}
       data-mode={mode}
-      data-size={size}
+      data-size={widget.size}
     >
-      <WidgetFrame id={id} mode={mode} size={size}>
-        <Widget id={id} size={size} options={widget?.options ?? null} />
+      <WidgetFrame widget={widget} mode={mode} onPatch={applyPatch}>
+        <Widget id={id} size={widget.size} options={options} />
       </WidgetFrame>
     </div>
   );

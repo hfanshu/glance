@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Transparent margin the window keeps around the card so the CSS shadow is not
 /// clipped by the window bounds (see docs/04 §4). Logical pixels, per side.
@@ -140,6 +140,23 @@ impl WidgetSize {
             Self::Lg => (360, 360),
         }
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "sm" | "s" | "small" => Some(Self::Sm),
+            "md" | "m" | "medium" => Some(Self::Md),
+            "lg" | "l" | "large" => Some(Self::Lg),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sm => "sm",
+            Self::Md => "md",
+            Self::Lg => "lg",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,7 +224,9 @@ impl Default for WidgetConfig {
             size: WidgetSize::Sm,
             opacity: 0.88,
             visible: true,
-            locked: true,
+            // Position lock. Default off so a fresh widget can be dragged in
+            // edit mode; the options panel flips it once the card is placed.
+            locked: false,
             options: serde_json::Value::Null,
         }
     }

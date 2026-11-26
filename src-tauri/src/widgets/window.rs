@@ -5,8 +5,113 @@ use anyhow::{anyhow, Result};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::app::{self, AppState, Mode};
+use crate::config::schema::{Anchor, Rect};
 use crate::config::{WidgetConfig, SHADOW_PAD};
+use crate::platform::win::monitor::{self, MonitorInfo};
 use crate::platform::win::{backdrop, shell};
+
+/// Distance kept from the work-area edges by the anchor layout.
+const LAYOUT_MARGIN: i32 = 24;
+
+/// Position a card would take if it were placed by its anchor today.
+///
+/// Used when the stored monitor fingerprint is gone: resolution changes and
+/// unplugged displays must not leave widgets off-screen (docs/03 §7.3).
+pub fn anchored_rect(widget: &WidgetConfig, monitor: &MonitorInfo) -> Rect {
+    let (card_w, card_h) = widget.card_dims();
+    let (work_w, work_h) = monitor.work_size_logical();
+    let margin = LAYOUT_MARGIN;
+
+    let (x, y) = match widget.anchor {
+        Anchor::TopLeft => (margin, margin),
+        Anchor::TopRight => (work_w - margin - card_w, margin),
+        Anchor::BottomLeft => (margin, work_h - margin - card_h),
+        Anchor::BottomRight => (work_w - margin - card_w, work_h - margin - card_h),
+        Anchor::Center => ((work_w - card_w) / 2, (work_h - card_h) / 2),
+    };
+
+    Rect {
+        x: x.max(0),
+        y: y.max(0),
+        w: card_w,
+        h: card_h,
+    }
+}
+
+/// Resolves which monitor a widget belongs to and where its card should sit.
+///
+/// Returns `reanchored = true` when the stored coordinates no longer describe a
+/// usable position, so the caller can persist the new rect. Two triggers:
+/// the configured monitor is gone, or the card no longer fits its work area
+/// (which is what a resolution change looks like).
+fn resolve_geometry(widget: &WidgetConfig) -> Result<(MonitorInfo, Rect, bool)> {
+    let monitors = monitor::enumerate();
+    if monitors.is_empty() {
+        return Err(anyhow!("no monitor available"));
+    }
+
+    let stored = widget.monitor.as_deref();
+    let exact = stored.and_then(|fingerprint| {
+        monitors
+            .iter()
+            .find(|m| m.fingerprint == fingerprint)
+            .cloned()
+    });
+
+    let mut reanchored = stored.is_some() && exact.is_none();
+    let monitor = match exact {
+        Some(found) => found,
+        // The configured screen is gone (or was never recorded): fall back to the
+        // primary and recompute from the anchor instead of reusing stale pixels.
+        None => monitors
+            .iter()
+            .find(|m| m.primary)
+            .cloned()
+            .unwrap_or_else(|| monitors[0].clone()),
+    };
+
+    let mut rect = widget.rect;
+    if !reanchored {
+        let (work_w, work_h) = monitor.work_size_logical();
+        let fits = rect.x >= 0
+            && rect.y >= 0
+            && rect.x + rect.w <= work_w
+            && rect.y + rect.h <= work_h;
+        if !fits {
+            reanchored = true;
+        }
+    }
+    if reanchored {
+        rect = anchored_rect(widget, &monitor);
+        tracing::info!(
+            id = %widget.id,
+            stored = stored.unwrap_or("<none>"),
+            now = %monitor.fingerprint,
+            pos = format!("{},{}", rect.x, rect.y),
+            "layout re-anchored"
+        );
+    }
+
+    Ok((monitor, rect, reanchored))
+}
+
+/// Logical card rect -> physical window rect on the given monitor.
+fn window_geometry(monitor: &MonitorInfo, rect: Rect) -> ((i32, i32), (i32, i32)) {
+    let (card_w, card_h) = (rect.w, rect.h);
+    let (work_w, work_h) = monitor.work_size_logical();
+    let scale = monitor.scale;
+
+    // Keep the whole card inside the work area.
+    let card_x = rect.x.clamp(0, (work_w - card_w).max(0));
+    let card_y = rect.y.clamp(0, (work_h - card_h).max(0));
+
+    let phys_x = monitor.work_left + ((card_x - SHADOW_PAD) as f64 * scale).round() as i32;
+    let phys_y = monitor.work_top + ((card_y - SHADOW_PAD) as f64 * scale).round() as i32;
+    let win_w = ((card_w + SHADOW_PAD * 2) as f64 * scale).round() as i32;
+    let win_h = ((card_h + SHADOW_PAD * 2) as f64 * scale).round() as i32;
+
+    ((phys_x, phys_y), (win_w, win_h))
+}
 
 pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
     let label = crate::widgets::label_for(&widget.id);
@@ -15,33 +120,23 @@ pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
     }
 
     let state = app.state::<AppState>();
-    let monitors = state
-        .monitors
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    let monitor = crate::platform::win::monitor::find(widget.monitor.as_deref())
-        .or_else(|| monitors.iter().find(|m| m.primary).cloned())
-        .or_else(|| monitors.first().cloned())
-        .ok_or_else(|| anyhow!("no monitor available"))?;
+    let (monitor, rect, reanchored) = resolve_geometry(widget)?;
+    let ((phys_x, phys_y), (win_w, win_h)) = window_geometry(&monitor, rect);
 
-    let (card_w, card_h) = widget.card_dims();
-    let scale = monitor.scale;
-    let (work_w, work_h) = monitor.work_size_logical();
-
-    // Stored coordinates are logical; keep the whole card inside the work area.
-    let card_x = widget.rect.x.clamp(0, (work_w - card_w).max(0));
-    let card_y = widget.rect.y.clamp(0, (work_h - card_h).max(0));
-
-    let phys_x = monitor.work_left + ((card_x - SHADOW_PAD) as f64 * scale).round() as i32;
-    let phys_y = monitor.work_top + ((card_y - SHADOW_PAD) as f64 * scale).round() as i32;
-    let win_w = (card_w + SHADOW_PAD * 2) as f64;
-    let win_h = (card_h + SHADOW_PAD * 2) as f64;
+    // Persist a re-anchored layout so the next start is already correct.
+    if reanchored {
+        state.config.mutate(|cfg| {
+            if let Some(entry) = cfg.widgets.iter_mut().find(|w| w.id == widget.id) {
+                entry.rect = rect;
+                entry.monitor = Some(monitor.fingerprint.clone());
+            }
+        });
+    }
 
     let url = format!("index.html?kind={}&id={}", widget.kind.as_str(), widget.id);
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title("Glance")
-        .inner_size(win_w, win_h)
+        .inner_size(win_w as f64 / monitor.scale, win_h as f64 / monitor.scale)
         .decorations(false)
         .transparent(true)
         // The CSS shadow is drawn inside the window, so DWM's own shadow is off.
@@ -55,7 +150,7 @@ pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
         .visible(false)
         .build()?;
 
-    window.set_position(tauri::PhysicalPosition::new(phys_x, phys_y))?;
+    place_window(&window, widget)?;
 
     let hwnd = shell::hwnd_of(&window)?;
     let on_top = app::debug_on_top(&state.config);
@@ -83,9 +178,9 @@ pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
 
     tracing::info!(
         label = %label,
-        card = format!("{card_w}x{card_h}"),
+        card = format!("{}x{}", rect.w, rect.h),
         window = format!("{win_w}x{win_h}"),
-        pos = format!("{card_x},{card_y} (phys {phys_x},{phys_y})"),
+        pos = format!("{},{} (phys {phys_x},{phys_y})", rect.x, rect.y),
         monitor = %monitor.fingerprint,
         scale = monitor.scale,
         "widget window created"
@@ -93,6 +188,19 @@ pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
 
     attach_persistence(app, &window, &label);
     Ok(window)
+}
+
+/// Applies a widget's stored geometry to an existing window (used on resize).
+pub fn place_window(window: &WebviewWindow, widget: &WidgetConfig) -> Result<()> {
+    let (monitor, rect, _) = resolve_geometry(widget)?;
+    let ((phys_x, phys_y), (win_w, win_h)) = window_geometry(&monitor, rect);
+
+    window.set_size(tauri::LogicalSize::new(
+        win_w as f64 / monitor.scale,
+        win_h as f64 / monitor.scale,
+    ))?;
+    window.set_position(tauri::PhysicalPosition::new(phys_x, phys_y))?;
+    Ok(())
 }
 
 fn attach_persistence(app: &AppHandle, window: &WebviewWindow, label: &str) {

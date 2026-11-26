@@ -51,7 +51,8 @@ pub fn get_bootstrap(state: State<AppState>) -> Bootstrap {
     }
 }
 
-/// Patches one widget's mutable fields and broadcasts the result.
+/// Patches one widget's mutable fields, applies geometry changes and broadcasts
+/// the result.
 #[tauri::command]
 pub fn update_widget(
     app: AppHandle,
@@ -59,8 +60,11 @@ pub fn update_widget(
     id: String,
     patch: Value,
 ) -> Result<WidgetConfig, String> {
+    let mut resized = false;
+
     let updated = state.config.mutate(|cfg| {
         let widget = cfg.widgets.iter_mut().find(|w| w.id == id)?;
+
         if let Some(value) = patch.get("visible").and_then(Value::as_bool) {
             widget.visible = value;
         }
@@ -73,10 +77,35 @@ pub fn update_widget(
         if let Some(value) = patch.get("options") {
             widget.options = value.clone();
         }
+        if let Some(size) = patch
+            .get("size")
+            .and_then(Value::as_str)
+            .and_then(crate::config::schema::WidgetSize::parse)
+        {
+            if widget.size != size {
+                let (w, h) = size.card_dims();
+                widget.size = size;
+                widget.rect.w = w;
+                widget.rect.h = h;
+                resized = true;
+            }
+        }
+
         Some(widget.clone())
     });
 
     let widget = updated.ok_or_else(|| format!("unknown widget id: {id}"))?;
+
+    if resized {
+        if let Some(window) = app.get_webview_window(&crate::widgets::label_for(&widget.id)) {
+            if let Err(err) = crate::widgets::window::place_window(&window, &widget) {
+                tracing::warn!(id = %widget.id, "resize failed: {err:#}");
+            }
+            // The sampled wallpaper crop depends on the card rectangle.
+            let _ = window.emit(events::WALLPAPER_REFRESH, ());
+        }
+    }
+
     let _ = state.config.flush();
     let _ = app.emit(
         events::CONFIG_CHANGED,

@@ -39,6 +39,7 @@
   --fg-faint: rgba(28, 28, 30, 0.32);
   --fg-invert: #ffffff;
   --hairline: rgba(28, 28, 30, 0.1);
+  --menu-bg: rgba(250, 250, 252, 0.97);
 
   color-scheme: light;
 }
@@ -52,6 +53,7 @@
   --fg-faint: rgba(245, 245, 247, 0.3);
   --fg-invert: #101012;
   --hairline: rgba(255, 255, 255, 0.1);
+  --menu-bg: rgba(28, 28, 30, 0.97);
 
   color-scheme: dark;
 }
@@ -67,6 +69,7 @@
   --hairline: rgba(255, 255, 255, 0.16);
   --glass-border: rgba(255, 255, 255, 0.16);
   --glass-bg: rgba(18, 18, 20, 0.10);
+  --menu-bg: rgba(24, 24, 26, 0.97);
 }
 
 /* No usable transparency: keep it readable rather than fake-milky. */
@@ -212,6 +215,149 @@ body {
   height: 3px;
   border-radius: 999px;
   background: var(--fg-faint);
+}
+
+.lock-badge {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: var(--fg-dim);
+  background: var(--hairline);
+}
+
+.menu-button {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  /* Above the menu backdrop (6) so the button can also close the panel. */
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--fg-dim);
+  background: transparent;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.menu-button:hover,
+.menu-button[data-open="true"] {
+  color: var(--fg);
+  background: var(--hairline);
+}
+
+/* ---------- widget options panel ---------- */
+
+.widget-menu-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+}
+
+.widget-menu {
+  position: absolute;
+  top: 28px;
+  right: 8px;
+  z-index: 7;
+  min-width: 152px;
+  padding: 8px;
+  border-radius: 12px;
+  color: var(--fg);
+  background: var(--menu-bg);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+.widget-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 4px;
+}
+
+.widget-menu-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--fg-dim);
+}
+
+.widget-menu-segments {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--hairline);
+}
+
+.widget-menu-segment {
+  min-width: 26px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--fg-dim);
+  background: transparent;
+}
+
+.widget-menu-segment[data-active="true"] {
+  color: #fff;
+  background: var(--accent);
+}
+
+.widget-menu-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--hairline);
+  transition: background 140ms ease;
+}
+
+.widget-menu-switch[data-on="true"] {
+  background: var(--accent);
+}
+
+.widget-menu-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform 140ms ease;
+}
+
+.widget-menu-switch[data-on="true"] .widget-menu-knob {
+  transform: translateX(14px);
+}
+
+.widget-menu-hint {
+  margin: 2px 4px 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--fg-faint);
 }
 
 [data-mode="edit"] .widget-card {

@@ -114,7 +114,12 @@ pub fn setup(app: &AppHandle) -> Result<()> {
     let theme = win::theme::detect();
     tracing::info!(mode = %theme.mode, accent = %theme.accent, "system theme");
 
-    let mode = Mode::Lock;
+    // `GLANCE_MODE=edit` starts straight in edit mode; used by the automated
+    // drag/lock checks because a synthetic hotkey press is racy.
+    let mode = std::env::var("GLANCE_MODE")
+        .ok()
+        .and_then(|value| Mode::parse(&value))
+        .unwrap_or(Mode::Lock);
     let material = AppliedMaterial {
         requested: requested_material(&config).as_str().to_string(),
         actual: "pending".to_string(),

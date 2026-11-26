@@ -9,6 +9,7 @@ use std::sync::RwLock;
 
 use anyhow::{Context, Result};
 
+use super::migrate;
 use super::schema::AppConfig;
 
 pub struct ConfigStore {
@@ -24,6 +25,7 @@ impl ConfigStore {
     /// `config.corrupt-<ts>.json` instead of being silently overwritten.
     pub fn load(path: PathBuf) -> Self {
         let existed = path.exists();
+        let mut migrated = false;
         let data = match fs::read_to_string(&path) {
             Ok(text) => {
                 // Notepad and PowerShell both like writing a UTF-8 BOM; that is
@@ -35,7 +37,11 @@ impl ConfigStore {
                     AppConfig::default()
                 } else {
                     match serde_json::from_str::<AppConfig>(text) {
-                        Ok(cfg) => {
+                        Ok(mut cfg) => {
+                            if migrate::migrate(&mut cfg) {
+                                tracing::info!(path = %path.display(), version = cfg.schema_version, "config migrated");
+                                migrated = true;
+                            }
                             tracing::info!(path = %path.display(), widgets = cfg.widgets.len(), "config loaded");
                             cfg
                         }
@@ -60,7 +66,7 @@ impl ConfigStore {
         Self {
             path,
             data: RwLock::new(data),
-            dirty: AtomicBool::new(false),
+            dirty: AtomicBool::new(migrated),
             existed,
         }
     }
