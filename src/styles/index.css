@@ -91,10 +91,31 @@ body {
   height: 100%;
   box-sizing: border-box;
   border-radius: var(--radius-widget);
-  background: var(--glass-bg);
+  /* The frost layer paints the surface; the card itself stays transparent so the
+     24px window margin keeps showing the real desktop. */
+  background: transparent;
   box-shadow: var(--shadow-widget);
   overflow: hidden;
   isolation: isolate;
+}
+
+/* Frost surface = theme tint over an optional blurred wallpaper crop.
+   Both are background layers so a missing sample degrades to the plain tint. */
+.widget-frost {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+  background-image:
+    linear-gradient(var(--glass-bg), var(--glass-bg)),
+    var(--wallpaper-image, none);
+  background-size:
+    100% 100%,
+    cover;
+  background-position:
+    center,
+    center;
+  background-repeat: no-repeat, no-repeat;
 }
 
 [data-theme="dark"] .widget-card {

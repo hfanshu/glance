@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::app::{self, AppState, Mode};
-use crate::config::{AppConfig, WidgetConfig};
+use crate::config::{AppConfig, WidgetConfig, SHADOW_PAD};
 use crate::ipc::events;
 use crate::platform::win::{self, backdrop::Material, shell};
 
@@ -170,4 +170,50 @@ pub fn quit(app: AppHandle, state: State<AppState>) {
     tracing::info!("quit requested from UI");
     let _ = state.config.flush();
     app.exit(0);
+}
+
+/// Samples the wallpaper behind the calling widget window and returns a PNG data
+/// URL for the card's frost layer (docs/04 §3 方案 4).
+///
+/// Returns `Err` when there is no wallpaper or the image cannot be decoded; the
+/// frontend then keeps the plain translucent tint.
+#[tauri::command]
+pub fn get_wallpaper(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+) -> Result<Value, String> {
+    let hwnd = shell::hwnd_of(&window).map_err(|err| err.to_string())?;
+    let rect = shell::window_rect(hwnd).ok_or_else(|| "window has no rect".to_string())?;
+
+    let monitors = state
+        .monitors
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let monitor = monitors
+        .iter()
+        .find(|m| {
+            rect.left >= m.left && rect.left < m.right && rect.top >= m.top && rect.top < m.bottom
+        })
+        .or_else(|| monitors.iter().find(|m| m.primary))
+        .or_else(|| monitors.first())
+        .cloned()
+        .ok_or_else(|| "no monitor".to_string())?;
+
+    // The window includes the transparent shadow margin; sample only the card.
+    let pad = (SHADOW_PAD as f64 * monitor.scale).round() as i32;
+    let card = (
+        rect.left + pad,
+        rect.top + pad,
+        rect.right - pad,
+        rect.bottom - pad,
+    );
+
+    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
+    let sample = win::wallpaper::sample(card, &monitor, dark).map_err(|err| {
+        tracing::debug!("wallpaper sampling unavailable: {err:#}");
+        err.to_string()
+    })?;
+
+    serde_json::to_value(sample).map_err(|err| err.to_string())
 }

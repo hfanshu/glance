@@ -26,11 +26,13 @@ use super::shell;
 #[serde(rename_all = "lowercase")]
 pub enum Material {
     Auto,
+    /// Sheet-of-glass + wallpaper sampling in the WebView (the product default).
+    Wallpaper,
     /// Accent acrylic (`ACCENT_ENABLE_ACRYLICBLURBEHIND`). Opaque surface.
     Acrylic,
     /// Accent blur (`ACCENT_ENABLE_BLURBEHIND`). Opaque surface.
     Blur,
-    /// Sheet of glass: per-pixel alpha, no blur. The reliable baseline.
+    /// Sheet of glass only: per-pixel alpha, no frost.
     Dwm,
     /// Win11 system backdrop (Mica). Refuses to render on layered windows.
     Mica,
@@ -42,6 +44,7 @@ impl Material {
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "auto" => Some(Self::Auto),
+            "wallpaper" => Some(Self::Wallpaper),
             "acrylic" => Some(Self::Acrylic),
             "blur" => Some(Self::Blur),
             "dwm" | "glass" => Some(Self::Dwm),
@@ -54,6 +57,7 @@ impl Material {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Auto => "auto",
+            Self::Wallpaper => "wallpaper",
             Self::Acrylic => "acrylic",
             Self::Blur => "blur",
             Self::Dwm => "dwm",
@@ -92,9 +96,8 @@ fn native_tint(material: Material, dark: bool) -> Option<(u8, u8, u8, u8)> {
 pub fn apply(window: &WebviewWindow, requested: Material, dark: bool) -> AppliedMaterial {
     let chain: Vec<Material> = match requested {
         // Native blur and per-pixel alpha are mutually exclusive here, so the
-        // default keeps the alpha (shadow + 22px corners) and lets the CSS layer
-        // carry the frost.
-        Material::Auto => vec![Material::Dwm, Material::Solid],
+        // default keeps the alpha and synthesises the frost from the wallpaper.
+        Material::Auto => vec![Material::Wallpaper, Material::Dwm, Material::Solid],
         other => vec![other, Material::Solid],
     };
 
@@ -139,7 +142,9 @@ pub fn apply(window: &WebviewWindow, requested: Material, dark: bool) -> Applied
 
 fn try_apply(window: &WebviewWindow, material: Material, dark: bool) -> Result<()> {
     match material {
-        Material::Dwm => {
+        // Same native work as sheet-of-glass: the frosting is done in CSS from a
+        // wallpaper sample, so there is nothing extra to enable here.
+        Material::Wallpaper | Material::Dwm => {
             let hwnd = shell::hwnd_of(window)?;
             shell::enable_per_pixel_alpha(hwnd)
         }

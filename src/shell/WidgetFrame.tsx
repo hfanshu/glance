@@ -24,6 +24,8 @@ export function WidgetFrame({ mode, size, children }: PropsWithChildren<WidgetFr
 
   return (
     <div className="widget-card" data-size={size}>
+      {/* Frost layer: wallpaper sample (if any) under the theme tint. */}
+      <div className="widget-frost" aria-hidden="true" />
       {mode === "edit" ? (
         <div
           className="grip"

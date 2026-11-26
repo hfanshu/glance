@@ -4,8 +4,10 @@
 pub mod backdrop;
 pub mod fullscreen;
 pub mod monitor;
+pub mod registry;
 pub mod shell;
 pub mod theme;
+pub mod wallpaper;
 
 pub use backdrop::AppliedMaterial;
 pub use monitor::MonitorInfo;

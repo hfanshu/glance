@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { SHADOW_PAD } from "../lib/constants";
 import {
   EVENTS,
   getBootstrap,
+  getWallpaper,
   setMode as setModeCommand,
   type Bootstrap,
   type ShellMode,
@@ -73,6 +74,40 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
   }, [mode]);
 
   useDocumentTheme(bootstrap?.theme ?? null, bootstrap?.material.actual ?? null);
+
+  // The wallpaper frost is position-dependent, so it is sampled on mount and
+  // again after a drag settles. Failure is silent: the plain tint stays.
+  const usesWallpaper = bootstrap?.material.actual === "wallpaper";
+  const refreshWallpaper = useCallback(() => {
+    getWallpaper()
+      .then((sample) => {
+        document.documentElement.style.setProperty(
+          "--wallpaper-image",
+          `url("${sample.dataUrl}")`,
+        );
+      })
+      .catch((err: unknown) => console.warn("wallpaper sampling unavailable", err));
+  }, []);
+
+  useEffect(() => {
+    if (usesWallpaper) refreshWallpaper();
+  }, [usesWallpaper, refreshWallpaper]);
+
+  useEffect(() => {
+    if (!usesWallpaper) return;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+
+    void listen(EVENTS.wallpaperRefresh, () => refreshWallpaper()).then((off) => {
+      if (disposed) off();
+      else unlisteners.push(off);
+    });
+
+    return () => {
+      disposed = true;
+      unlisteners.forEach((off) => off());
+    };
+  }, [usesWallpaper, refreshWallpaper]);
 
   if (error) {
     return (

@@ -56,6 +56,7 @@ pub fn run() {
             ipc::commands::set_mode,
             ipc::commands::set_material,
             ipc::commands::diagnose,
+            ipc::commands::get_wallpaper,
             ipc::commands::quit,
         ])
         .build(tauri::generate_context!())

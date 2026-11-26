@@ -5,3 +5,5 @@ pub const WEATHER: &str = "weather";
 pub const THEME: &str = "theme";
 pub const SHELL_STATE: &str = "shell-state";
 pub const CONFIG_CHANGED: &str = "config-changed";
+/// The card moved (or the theme changed): re-request the wallpaper sample.
+pub const WALLPAPER_REFRESH: &str = "wallpaper-refresh";

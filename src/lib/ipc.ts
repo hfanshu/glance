@@ -100,12 +100,21 @@ export interface Telemetry {
   memSeries: number[];
 }
 
+export interface WallpaperSample {
+  dataUrl: string;
+  tookMs: number;
+  width: number;
+  height: number;
+  source: string;
+}
+
 export const EVENTS = {
   telemetry: "telemetry",
   weather: "weather",
   theme: "theme",
   shellState: "shell-state",
   configChanged: "config-changed",
+  wallpaperRefresh: "wallpaper-refresh",
 } as const;
 
 export function getBootstrap(): Promise<Bootstrap> {
@@ -126,6 +135,11 @@ export function setMaterial(material: string): Promise<unknown> {
 
 export function diagnose(): Promise<unknown> {
   return invoke("diagnose");
+}
+
+/** Blurred crop of the wallpaper behind this window (see `platform/win/wallpaper.rs`). */
+export function getWallpaper(): Promise<WallpaperSample> {
+  return invoke<WallpaperSample>("get_wallpaper");
 }
 
 export function quit(): Promise<void> {

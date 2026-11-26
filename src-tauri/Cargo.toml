@@ -30,6 +30,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 sysinfo = "0.40"
+base64 = "0.22"
+# Only the codecs we actually read (PNG wallpapers, JPEG photos); no AVIF/TIFF.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.8"

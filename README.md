@@ -11,8 +11,8 @@
 | --- | --- |
 | 阶段 | **M0 技术验证已完成**，进入 M1 外壳与配置 |
 | 代码 | 可运行：Tauri 2 外壳 + `platform/win` 底层 + 4 个真实组件 |
-| M0 结论 | [spikes/m0/REPORT.md](spikes/m0/REPORT.md)（置底/透明/不抢焦点/吸附持久化全绿；材质改走壁纸采样） |
-| 截图 | `spikes/m0/shots/`（四种材质对比） |
+| M0 结论 | [spikes/m0/REPORT.md](spikes/m0/REPORT.md)（五条验收全绿；材质走「壁纸采样」合成磨砂） |
+| 截图 | `spikes/m0/shots/`（五种材质对比） |
 | 更新时间 | 2026-11-26 |
 
 已核对的本机环境：
@@ -31,7 +31,7 @@ pnpm install
 .\scripts\dev.ps1 status         # 看 z-order / 不抢焦点 / 材质诊断
 ```
 
-`-Top` 会让组件临时置顶，便于在全屏窗口之上截图；`-Material <dwm|blur|acrylic|mica|solid>` 切换材质。
+`-Top` 会让组件临时置顶，便于在全屏窗口之上截图；`-Material <wallpaper|dwm|blur|acrylic|mica|solid>` 切换材质。
 
 ---
 

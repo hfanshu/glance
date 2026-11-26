@@ -433,6 +433,9 @@ fn settle_moves(app: &AppHandle) {
                 widget.monitor = Some(monitor.fingerprint.clone());
             }
         });
+
+        // The sampled wallpaper crop is position-dependent.
+        let _ = window.emit(crate::ipc::events::WALLPAPER_REFRESH, ());
     }
 }
 
