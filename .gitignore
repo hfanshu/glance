@@ -1,0 +1,30 @@
+# Rust
+/target
+/src-tauri/target
+**/*.rs.bk
+Cargo.lock.bak
+
+# Node
+node_modules
+/dist
+/.vite
+*.local
+
+# Tauri
+/src-tauri/gen/schemas
+*.msi
+*.exe
+*.nsis.zip
+
+# 日志与临时产物
+*.log
+logs/
+/spikes/**/out
+
+# 编辑器
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
