@@ -1,0 +1,12 @@
+//! Windows platform layer. Everything that touches an `HWND` lives behind these
+//! modules so the rest of the app never has to care that Win32 is not `Send`.
+
+pub mod backdrop;
+pub mod fullscreen;
+pub mod monitor;
+pub mod shell;
+pub mod theme;
+
+pub use backdrop::AppliedMaterial;
+pub use monitor::MonitorInfo;
+pub use theme::ThemeInfo;

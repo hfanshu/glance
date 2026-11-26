@@ -1,0 +1,71 @@
+//! Glance — Windows desktop widgets.
+//!
+//! Assembly only: plugins, managed state, command handler, setup hook.
+//! All real work lives in `app`, `config`, `platform`, `services`, `widgets` and `ipc`.
+
+mod app;
+mod config;
+mod ipc;
+mod logging;
+mod platform;
+mod services;
+mod widgets;
+
+pub use app::Mode;
+
+pub fn run() {
+    logging::init();
+    tracing::info!("Glance starting (version {})", env!("CARGO_PKG_VERSION"));
+
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            // A second launch should surface the widgets instead of starting a duplicate shell.
+            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+                tracing::info!("second instance detected; re-showing widgets");
+                app::show_all(app);
+            }))
+            .plugin(
+                tauri_plugin_global_shortcut::Builder::new()
+                    .with_handler(|app, _shortcut, event| {
+                        if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                            app::toggle_mode(app);
+                        }
+                    })
+                    .build(),
+            )
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec!["--minimized"]),
+            ));
+    }
+
+    builder
+        .setup(|app| {
+            if let Err(err) = app::setup(app.handle()) {
+                tracing::error!("startup failed: {err:#}");
+                return Err(Box::<dyn std::error::Error>::from(err.to_string()));
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            ipc::commands::get_bootstrap,
+            ipc::commands::update_widget,
+            ipc::commands::set_mode,
+            ipc::commands::set_material,
+            ipc::commands::diagnose,
+            ipc::commands::quit,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            // Closing the last widget window must not terminate the shell: the tray keeps it alive.
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
+}

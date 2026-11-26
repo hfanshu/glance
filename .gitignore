@@ -28,3 +28,6 @@ logs/
 *.swp
 .DS_Store
 Thumbs.db
+
+# 整屏截图可能含个人内容，只保留卡片区域局部图
+/spikes/**/*-full.png

@@ -1,0 +1,173 @@
+//! IPC surface: JS → Rust commands (docs/03 §5.1).
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::app::{self, AppState, Mode};
+use crate::config::{AppConfig, WidgetConfig};
+use crate::ipc::events;
+use crate::platform::win::{self, backdrop::Material, shell};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    pub config: AppConfig,
+    pub monitors: Vec<win::MonitorInfo>,
+    pub material: win::AppliedMaterial,
+    pub theme: win::ThemeInfo,
+    pub mode: String,
+    pub version: String,
+    pub debug_on_top: bool,
+    pub config_path: String,
+}
+
+/// Everything a widget window needs for its first frame, in one round trip.
+#[tauri::command]
+pub fn get_bootstrap(state: State<AppState>) -> Bootstrap {
+    let config = state.config.snapshot();
+    let monitors = state
+        .monitors
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let material = state
+        .material
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let theme = state.theme.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
+
+    Bootstrap {
+        config,
+        monitors,
+        material,
+        theme,
+        mode: mode.as_str().to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        debug_on_top: app::debug_on_top(&state.config),
+        config_path: state.config.path().display().to_string(),
+    }
+}
+
+/// Patches one widget's mutable fields and broadcasts the result.
+#[tauri::command]
+pub fn update_widget(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    patch: Value,
+) -> Result<WidgetConfig, String> {
+    let updated = state.config.mutate(|cfg| {
+        let widget = cfg.widgets.iter_mut().find(|w| w.id == id)?;
+        if let Some(value) = patch.get("visible").and_then(Value::as_bool) {
+            widget.visible = value;
+        }
+        if let Some(value) = patch.get("opacity").and_then(Value::as_f64) {
+            widget.opacity = value.clamp(0.2, 1.0) as f32;
+        }
+        if let Some(value) = patch.get("locked").and_then(Value::as_bool) {
+            widget.locked = value;
+        }
+        if let Some(value) = patch.get("options") {
+            widget.options = value.clone();
+        }
+        Some(widget.clone())
+    });
+
+    let widget = updated.ok_or_else(|| format!("unknown widget id: {id}"))?;
+    let _ = state.config.flush();
+    let _ = app.emit(
+        events::CONFIG_CHANGED,
+        json!({ "id": widget.id, "config": widget }),
+    );
+    Ok(widget)
+}
+
+#[tauri::command]
+pub fn set_mode(app: AppHandle, mode: String) -> Result<String, String> {
+    let parsed = Mode::parse(&mode).ok_or_else(|| format!("invalid mode: {mode}"))?;
+    app::apply_mode(&app, parsed);
+    Ok(parsed.as_str().to_string())
+}
+
+#[tauri::command]
+pub fn set_material(
+    app: AppHandle,
+    state: State<AppState>,
+    material: String,
+) -> Result<Value, String> {
+    let parsed = Material::parse(&material).ok_or_else(|| format!("invalid material: {material}"))?;
+    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
+
+    let mut applied = None;
+    for (label, window) in app.webview_windows() {
+        if !label.starts_with("widget-") {
+            continue;
+        }
+        let result = win::backdrop::apply(&window, parsed, dark);
+        applied = Some(result);
+    }
+
+    let Some(applied) = applied else {
+        return Err("no widget window to apply material to".to_string());
+    };
+    {
+        let mut current = state.material.write().unwrap_or_else(|e| e.into_inner());
+        *current = applied.clone();
+    }
+    let _ = app.emit(events::THEME, json!({ "material": applied }));
+    Ok(serde_json::to_value(applied).unwrap_or(Value::Null))
+}
+
+/// Diagnostic snapshot: everything the M0 acceptance checklist needs to confirm.
+#[tauri::command]
+pub fn diagnose(app: AppHandle, state: State<AppState>) -> Value {
+    let windows: Vec<Value> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, _)| label.starts_with("widget-"))
+        .map(|(label, window)| match shell::hwnd_of(&window) {
+            Ok(hwnd) => json!({ "label": label, "facts": shell::facts(hwnd) }),
+            Err(err) => json!({ "label": label, "error": err.to_string() }),
+        })
+        .collect();
+
+    let monitors = state
+        .monitors
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let material = state
+        .material
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let theme = state.theme.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
+
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "uptimeMs": state.started.elapsed().as_millis() as u64,
+        "configPath": state.config.path().display().to_string(),
+        "mode": mode.as_str(),
+        "material": material,
+        "theme": theme,
+        "monitors": monitors,
+        "windows": windows,
+        "foreground": {
+            "title": shell::foreground_title(),
+        },
+        "notificationState": win::fullscreen::notification_state(),
+        "shouldHideForFullscreen": win::fullscreen::should_hide(),
+        "debugOnTop": app::debug_on_top(&state.config),
+    })
+}
+
+#[tauri::command]
+pub fn quit(app: AppHandle, state: State<AppState>) {
+    tracing::info!("quit requested from UI");
+    let _ = state.config.flush();
+    app.exit(0);
+}

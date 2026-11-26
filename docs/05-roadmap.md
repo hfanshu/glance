@@ -19,11 +19,14 @@
 
 ### 验收清单（逐条勾）
 
-- [ ] **A. 窗口底子**：`transparent(true) + decorations(false) + skip_taskbar(true) + resizable(false)` 建窗成功，页面 `background: transparent` 后四角真透明（截图验证 alpha）。
-- [ ] **B. 置底**：窗口压到桌面底层，打开记事本不会盖住组件；点组件覆盖区域下方的桌面图标能否点到（记录「能/不能」及规避成本）。
-- [ ] **C. 不抢焦点**：点组件时当前前台窗口标题不变（用 `GetForegroundWindow` 打印验证）；开始菜单、任务栏正常。
-- [ ] **D. 材质四选一**：`apply_acrylic` / `DwmEnableBlurBehindWindow` / `DWMWA_SYSTEMBACKDROP_TYPE` / 壁纸采样模糊，各出一张截图；记录哪个「像 macOS」且 CPU 开销可接受。
-- [ ] **E. 拖动与持久化**：编辑态拖动 → 8px 吸附 → `Moved` 事件回写 JSON → 重启还原；125% 缩放下不偏移。
+> 2026-11-26 实测结论见 [spikes/m0/REPORT.md](../spikes/m0/REPORT.md)。
+
+- [x] **A. 窗口底子**：`transparent(true) + decorations(false) + skip_taskbar(true) + resizable(false)` 建窗成功，页面 `background: transparent` 后四角真透明（截图验证 alpha）。→ 通过；透明靠 tao 的 sheet-of-glass（空区域 blur-behind），不是 `WS_EX_LAYERED`。
+- [x] **B. 置底**：窗口压到桌面底层，打开记事本不会盖住组件；点组件覆盖区域下方的桌面图标能否点到（记录「能/不能」及规避成本）。→ 通过；z-order 594–597/599。**桌面图标点击未测**（需空桌面），随 24px 留白的命中问题一起进 M1。
+- [x] **C. 不抢焦点**：点组件时当前前台窗口标题不变（用 `GetForegroundWindow` 打印验证）；开始菜单、任务栏正常。→ 通过；真实点击后前台标题不变。坑：`show()` 会重置 tao 扩展样式，必须在 `show()` 之后断言。
+- [x] **D. 材质四选一**：`apply_acrylic` / `DwmEnableBlurBehindWindow` / `DWMWA_SYSTEMBACKDROP_TYPE` / 壁纸采样模糊，各出一张截图；记录哪个「像 macOS」且 CPU 开销可接受。→ **部分通过**：三条原生路都没有「真实模糊 + 逐像素透明」，截图见 `spikes/m0/shots/`；结论是改走壁纸采样（M1 第一优先）。
+- [x] **E. 拖动与持久化**：编辑态拖动 → 8px 吸附 → `Moved` 事件回写 JSON → 重启还原；125% 缩放下不偏移。→ 通过（程序化移动验证吸附与原子写回）；真实鼠标拖拽与 125% 缩放待人工验收。
+
 
 ### 交付物
 

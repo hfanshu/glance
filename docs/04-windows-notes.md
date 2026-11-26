@@ -214,10 +214,31 @@ use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_F
 
 ## 13. M0 必须实测的 5 件事
 
-1. `transparent + decorations(false) + skip_taskbar` 三件套在 Win11 26300 上是否一次成功。
-2. `HWND_BOTTOM` + `WS_EX_NOACTIVATE` 后，点卡片外的桌面图标是否正常响应、开始菜单是否正常弹出。
-3. 材质：`apply_acrylic` / `DwmEnableBlurBehindWindow` / `DWMWA_SYSTEMBACKDROP_TYPE` / 壁纸采样，四选一能否达到「肉眼像 macOS」。
-4. 编辑态拖动 + 8px 吸附 + 退出编辑后位置持久化。
-5. `Win+D`、全屏视频、任务栏自动隐藏三种场景下的行为。
+> **2026-11-26 实测完毕**，完整报告见 [spikes/m0/REPORT.md](../spikes/m0/REPORT.md)。结论回填如下。
 
-实测结论回填到本文件对应小节，并把截图放进 `spikes/m0/`。
+1. `transparent + decorations(false) + skip_taskbar` 三件套在 Win11 26300 上是否一次成功。
+   → **是**。透明来自 tao 的 sheet-of-glass（`DwmEnableBlurBehindWindow` + 空 `hRgnBlur`），
+   窗口**没有** `WS_EX_LAYERED`。
+2. `HWND_BOTTOM` + `WS_EX_NOACTIVATE` 后，点卡片外的桌面图标是否正常响应、开始菜单是否正常弹出。
+   → **置底与不抢焦点都成立**（z-order 594–597/599；真实点击后前台窗口不变）。
+   桌面图标点击未测（需空桌面），留给 M1 与 24px 留白命中问题一起验证。
+3. 材质：四选一能否达到「肉眼像 macOS」。
+   → **都没有**。三条原生路（accent blur / acrylic / Mica）在本机不产生真实模糊，
+   且会把窗口变成不透明表面、24px 留白变黑；唯一保留透明的是 sheet-of-glass，但它不模糊。
+   **因此 §3 的方案 4（壁纸采样）从"兜底"升为"M1 第一优先"**。
+4. 编辑态拖动 + 8px 吸附 + 退出编辑后位置持久化。
+   → 吸附与原子写回**通过**（非网格位置吸附到 8px 网格并写回带显示器指纹的坐标）；
+   真实鼠标拖拽待人工验收。
+5. `Win+D`、全屏视频、任务栏自动隐藏三种场景下的行为。
+   → 仅验证了全屏检测（`SHQueryUserNotificationState` 返回 5，正确判定"无需隐藏"）；
+   Win+D 与任务栏自动隐藏留到 M4。
+
+**新增坑位**（补进 §12）：
+
+| # | 现象 | 原因 | 对策 |
+| --- | --- | --- | --- |
+| 15 | `WS_EX_NOACTIVATE` 设了不生效 | `window.show()` 让 tao 按自身 flags 重算扩展样式 | 样式必须在 `show()` 之后设；多窗口还需一轮统一 finalize |
+| 16 | 某个卡片掉到普通窗口之下 | 窗口创建顺序 ≠ 激活顺序 | 全部建完后 `finalize_windows()` 统一再断言 z-order |
+| 17 | 材质"随机"失效 | 材质与 `show()` 的调用顺序决定谁覆盖谁 | 明确顺序：材质 → show → 样式/z-order |
+
+

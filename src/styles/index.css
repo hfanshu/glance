@@ -1,0 +1,234 @@
+/* Design tokens + glass surface.
+ *
+ * The native layer (DWM accent blur) supplies the real-time blur behind the
+ * window; this layer only tints it. Adding `backdrop-filter` here would blur
+ * nothing (the window is transparent) and cost GPU time, so it is deliberately
+ * absent — except in `solid` mode where we fall back to a synthetic look.
+ */
+
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Segoe UI Variable Text", "Segoe UI", Inter, "Microsoft YaHei UI", "PingFang SC",
+    system-ui, sans-serif;
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI", Inter, "Microsoft YaHei UI", system-ui, sans-serif;
+
+  --radius-widget: 24px;
+  --radius-widget-sm: 22px;
+
+  --shadow-widget: 0 8px 24px rgba(0, 0, 0, 0.18), 0 1px 2px rgba(0, 0, 0, 0.12);
+  --shadow-widget-dark: 0 10px 28px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
+
+  --color-accent: var(--accent, #0a84ff);
+}
+
+:root {
+  --accent: #0a84ff;
+
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-noise: 0.03;
+
+  --fg: #1c1c1e;
+  --fg-dim: rgba(28, 28, 30, 0.55);
+  --fg-faint: rgba(28, 28, 30, 0.28);
+  --fg-invert: #ffffff;
+  --hairline: rgba(28, 28, 30, 0.08);
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --glass-bg: rgba(28, 28, 30, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-noise: 0.05;
+
+  --fg: #f5f5f7;
+  --fg-dim: rgba(245, 245, 247, 0.6);
+  --fg-faint: rgba(245, 245, 247, 0.28);
+  --fg-invert: #101012;
+  --hairline: rgba(255, 255, 255, 0.09);
+
+  color-scheme: dark;
+}
+
+/* No native blur available: keep it readable rather than fake-milky. */
+[data-material="solid"] {
+  --glass-bg: rgba(250, 250, 252, 0.94);
+}
+
+[data-theme="dark"][data-material="solid"] {
+  --glass-bg: rgba(30, 30, 32, 0.94);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  cursor: default;
+}
+
+/* ---------- card ---------- */
+
+.widget-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-widget);
+  background: var(--glass-bg);
+  box-shadow: var(--shadow-widget);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+[data-theme="dark"] .widget-card {
+  box-shadow: var(--shadow-widget-dark);
+}
+
+[data-size="sm"] .widget-card {
+  border-radius: var(--radius-widget-sm);
+}
+
+/* 1px inset hairline: the "edge highlight" that reads as glass. */
+.widget-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.5px var(--glass-border);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Fine fractal noise. Keeps flat tints from looking like plastic. */
+.widget-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--glass-noise);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+  z-index: 1;
+}
+
+.widget-content {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+}
+
+[data-size="sm"] .widget-content {
+  padding: 14px 16px;
+}
+
+[data-size="lg"] .widget-content {
+  padding: 18px 20px;
+}
+
+/* ---------- typography helpers ---------- */
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.caps {
+  font-size: 11px;
+  font-weight: 590;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+
+/* ---------- edit mode ---------- */
+
+.grip {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  translate: -50% 0;
+  width: 34px;
+  height: 12px;
+  border-radius: 999px;
+  z-index: 4;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grip::before {
+  content: "";
+  width: 24px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--fg-faint);
+}
+
+[data-mode="edit"] .widget-card {
+  animation: jiggle 1.2s ease-in-out infinite;
+}
+
+[data-mode="edit"] .widget-content {
+  padding-top: 20px;
+}
+
+@keyframes jiggle {
+  0%,
+  100% {
+    transform: rotate(-0.6deg);
+  }
+  50% {
+    transform: rotate(0.6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mode="edit"] .widget-card {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- entrance ---------- */
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.widget-card {
+  animation: card-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}

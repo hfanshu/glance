@@ -9,18 +9,29 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 阶段 | 规划完成，等待 M0 脚手架 |
-| 代码 | 尚未初始化（`src-tauri/`、`src/` 在 M0 生成） |
-| 本目录内容 | 文档与规划（见下） |
-| 规划日期 | 2026-11-26 |
+| 阶段 | **M0 技术验证已完成**，进入 M1 外壳与配置 |
+| 代码 | 可运行：Tauri 2 外壳 + `platform/win` 底层 + 4 个真实组件 |
+| M0 结论 | [spikes/m0/REPORT.md](spikes/m0/REPORT.md)（置底/透明/不抢焦点/吸附持久化全绿；材质改走壁纸采样） |
+| 截图 | `spikes/m0/shots/`（四种材质对比） |
+| 更新时间 | 2026-11-26 |
 
 已核对的本机环境：
 
 ```
 Windows 11 专业版 10.0.26300   x86_64-pc-windows-msvc
-rustc / cargo 1.96.0           node 24.9.0 / pnpm 11.9.0
+rustc / cargo 1.100.0          node 24.9.0 / pnpm 11.9.0
 WebView2 Runtime 158.0.4370.33 显示器 1920×1080（工作区高 1032，任务栏 48px）
 ```
+
+跑起来：
+
+```powershell
+pnpm install
+.\scripts\dev.ps1 restart        # 沉底形态（正常使用）
+.\scripts\dev.ps1 status         # 看 z-order / 不抢焦点 / 材质诊断
+```
+
+`-Top` 会让组件临时置顶，便于在全屏窗口之上截图；`-Material <dwm|blur|acrylic|mica|solid>` 切换材质。
 
 ---
 
@@ -83,26 +94,16 @@ rust-desktop-widget/
 
 ---
 
-## 6. 下一步（M0，约 2–3 天）
+## 6. 下一步（M1，约 5–7 天）
 
-在**已存在文档**的本目录里初始化脚手架（create-tauri-app 会提示目录非空，选 **Ignore files and continue**）：
+M0 的 5 条验收已在 [spikes/m0/REPORT.md](spikes/m0/REPORT.md) 里逐条结案。M1 按优先级：
 
-```powershell
-cd E:\project\rust-desktop-widget
-pnpm create tauri-app@latest . --template react-ts --manager pnpm
-pnpm install
-pnpm tauri dev
-```
+1. **壁纸采样材质**（T-304）——原生模糊与逐像素透明互斥（见 REPORT §4），这条路决定"像不像 macOS"。
+2. 托盘图标与菜单（T-106）；设置窗口与诊断页（T-107 / T-111，`diagnose` 命令已可用）。
+3. 真实鼠标拖拽验收 + 编辑态打磨（`Ctrl+Alt+E` 已注册、`Esc` 已能退出）。
+4. `--release` 复测内存与冷启动，判定风险 R2（debug 下 796MB 不可比）。
 
-然后按 [05-roadmap.md](docs/05-roadmap.md#m0--技术验证-spike-23-天) 的 5 条验收逐项打通：
-
-1. 无边框透明窗口 + 圆角卡片能显示
-2. 窗口沉到桌面底层（不遮挡后续打开的窗口）
-3. 点击卡片以外区域不抢焦点
-4. 两种磨砂材质中至少一种可用（否则走壁纸采样兜底）
-5. 拖拽 + 网格吸附跨显示器位置正确，重启后还原
-
-**先做 spike，再写业务。** M0 的技术结论会直接决定 M1 的窗口管理实现，尤其是材质方案（见 04 文档 4.3）。
+**先做壁纸采样，再补功能。** 材质是产品核心卖点，其余都是常规工程。
 
 ---
 
