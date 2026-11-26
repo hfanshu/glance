@@ -41,6 +41,8 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
   }, [setMode]);
 
   useEffect(() => {
+    // Only windows that render the numbers pay for parsing the telemetry stream.
+    if (kind !== "sysmon") return;
     let disposed = false;
     const unlisteners: Array<() => void> = [];
 
@@ -59,7 +61,23 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
       disposed = true;
       unlisteners.forEach((off) => off());
     };
-  }, [setMode, setTelemetry]);
+  }, [kind, setMode, setTelemetry]);
+
+  // Shell-state is cheap and every window needs it (edit-mode affordances).
+  useEffect(() => {
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    void listen<{ mode: ShellMode }>(EVENTS.shellState, (event) => setMode(event.payload.mode)).then(
+      (off) => {
+        if (disposed) off();
+        else unlisteners.push(off);
+      },
+    );
+    return () => {
+      disposed = true;
+      unlisteners.forEach((off) => off());
+    };
+  }, [setMode]);
 
   // Esc leaves edit mode (docs/01 §5.1).
   useEffect(() => {
@@ -81,10 +99,11 @@ export function WidgetRoot({ kind, id }: WidgetRootProps) {
   const refreshWallpaper = useCallback(() => {
     getWallpaper()
       .then((sample) => {
-        document.documentElement.style.setProperty(
-          "--wallpaper-image",
-          `url("${sample.dataUrl}")`,
-        );
+        const root = document.documentElement;
+        root.style.setProperty("--wallpaper-image", `url("${sample.dataUrl}")`);
+        // Keep the card see-through: flip the ink instead of whitening the glass.
+        if (sample.luminance < 0.45) root.dataset.tone = "dark";
+        else delete root.dataset.tone;
       })
       .catch((err: unknown) => console.warn("wallpaper sampling unavailable", err));
   }, []);

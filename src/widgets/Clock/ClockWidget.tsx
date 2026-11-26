@@ -1,14 +1,19 @@
 import { format } from "date-fns";
 
 import type { WidgetProps } from "../registry";
-import { useNow } from "../../lib/useNow";
+import { useTime } from "../../lib/useNow";
 
 const WEEKDAY = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
 /// `tabular-nums` keeps the digits from shifting as the seconds tick
 /// (docs/04 pitfall #14).
-export function ClockWidget({ size }: WidgetProps) {
-  const now = useNow(1000);
+///
+/// Seconds are off by default: a 1 Hz repaint of a transparent window makes DWM
+/// recomposite it, which measured at ~0.8% CPU per window. Enable with the
+/// `showSeconds` widget option.
+export function ClockWidget({ size, options }: WidgetProps) {
+  const showSeconds = options?.showSeconds === true;
+  const now = useTime(showSeconds);
 
   const hours = String(now.getHours()).padStart(2, "0");
   const minutes = String(now.getMinutes()).padStart(2, "0");
@@ -28,9 +33,11 @@ export function ClockWidget({ size }: WidgetProps) {
           <div className="text-[12.5px] font-medium" style={{ color: "var(--fg-dim)" }}>
             {date} {weekday}
           </div>
-          <div className="tnum text-[10.5px]" style={{ color: "var(--fg-faint)" }}>
-            {seconds}
-          </div>
+          {showSeconds ? (
+            <div className="tnum text-[10.5px]" style={{ color: "var(--fg-faint)" }}>
+              {seconds}
+            </div>
+          ) : null}
         </div>
       </div>
     );
@@ -40,9 +47,11 @@ export function ClockWidget({ size }: WidgetProps) {
     <div className="flex h-full flex-col justify-between">
       <div className="flex items-start justify-between">
         <span className="caps">现在</span>
-        <span className="tnum text-[10.5px] tabular-nums" style={{ color: "var(--fg-faint)" }}>
-          {seconds}
-        </span>
+        {showSeconds ? (
+          <span className="tnum text-[10.5px] tabular-nums" style={{ color: "var(--fg-faint)" }}>
+            {seconds}
+          </span>
+        ) : null}
       </div>
 
       <div className="flex items-end justify-between gap-3">

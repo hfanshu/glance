@@ -25,17 +25,28 @@ impl ConfigStore {
     pub fn load(path: PathBuf) -> Self {
         let existed = path.exists();
         let data = match fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<AppConfig>(&text) {
-                Ok(cfg) => {
-                    tracing::info!(path = %path.display(), widgets = cfg.widgets.len(), "config loaded");
-                    cfg
-                }
-                Err(err) => {
-                    tracing::error!(path = %path.display(), "config parse failed: {err}");
-                    quarantine(&path);
+            Ok(text) => {
+                // Notepad and PowerShell both like writing a UTF-8 BOM; that is
+                // an encoding detail, not a corrupt file, so never quarantine
+                // a hand-edited config over it.
+                let text = text.trim_start_matches('\u{feff}');
+                if text.trim().is_empty() {
+                    tracing::info!(path = %path.display(), "config is empty, using defaults");
                     AppConfig::default()
+                } else {
+                    match serde_json::from_str::<AppConfig>(text) {
+                        Ok(cfg) => {
+                            tracing::info!(path = %path.display(), widgets = cfg.widgets.len(), "config loaded");
+                            cfg
+                        }
+                        Err(err) => {
+                            tracing::error!(path = %path.display(), "config parse failed: {err}");
+                            quarantine(&path);
+                            AppConfig::default()
+                        }
+                    }
                 }
-            },
+            }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 tracing::info!(path = %path.display(), "no config yet, using defaults");
                 AppConfig::default()

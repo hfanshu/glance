@@ -106,6 +106,8 @@ export interface WallpaperSample {
   width: number;
   height: number;
   source: string;
+  /** 0..1 perceived luminance of the tinted crop; drives the text tone flip. */
+  luminance: number;
 }
 
 export const EVENTS = {

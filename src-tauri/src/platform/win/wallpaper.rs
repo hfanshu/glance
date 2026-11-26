@@ -23,8 +23,8 @@ use super::registry;
 /// 360 logical px wide, so half resolution + blur is indistinguishable from full.
 const MAX_EDGE: u32 = 640;
 
-/// Blur radius on the downscaled crop. Comparable to ~24px at 1:1.
-const BLUR_SIGMA: f32 = 6.0;
+/// Blur radius on the downscaled crop. Comparable to ~20px at 1:1.
+const BLUR_SIGMA: f32 = 5.0;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +34,9 @@ pub struct Sample {
     pub width: u32,
     pub height: u32,
     pub source: String,
+    /// Mean perceived luminance (0..1) of the tinted crop. The frontend uses it
+    /// to flip the text colour, so the card can stay see-through on dark paper.
+    pub luminance: f32,
 }
 
 struct Cache {
@@ -137,6 +140,7 @@ pub fn sample(card: (i32, i32, i32, i32), monitor: &MonitorInfo, dark: bool) -> 
     let resized = imageops::resize(&cropped, target_w, target_h, imageops::FilterType::Nearest);
     let blurred = imageops::blur(&resized, BLUR_SIGMA);
     let tinted = tint(blurred, dark);
+    let luminance = mean_luminance(&tinted);
 
     // The texture is blurred, so compression ratio matters more than quality.
     let mut png: Vec<u8> = Vec::new();
@@ -165,23 +169,57 @@ pub fn sample(card: (i32, i32, i32, i32), monitor: &MonitorInfo, dark: bool) -> 
         width: target_w,
         height: target_h,
         source,
+        luminance,
     })
 }
 
+/// Rec. 709 luma over a subsampled grid — good enough to pick text contrast.
+fn mean_luminance(image: &image::RgbaImage) -> f32 {
+    let mut sum = 0f32;
+    let mut count = 0u32;
+    for pixel in image.pixels().step_by(7) {
+        let r = pixel[0] as f32;
+        let g = pixel[1] as f32;
+        let b = pixel[2] as f32;
+        sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+        count += 1;
+    }
+    if count == 0 {
+        0.5
+    } else {
+        sum / count as f32
+    }
+}
+
 /// Lifts (light theme) or sinks (dark theme) the crop so text stays readable,
-/// matching the 8% / 40% wash in docs/04 §3.
+/// and bakes in the glass grain.
+///
+/// The grain used to be a tiled `feTurbulence` SVG in CSS. That filter is
+/// rasterised on the CPU every time the card repaints, which costs far more than
+/// it looks: a 1 Hz text tick made DWM/WebView re-raster ~93k pixels of noise.
+/// Baking it into the (already blurred) texture is free at render time.
 fn tint(mut image: image::RgbaImage, dark: bool) -> image::RgbaImage {
     let (tr, tg, tb, strength) = if dark {
-        (10.0f32, 10.0, 12.0, 0.40f32)
+        (10.0f32, 10.0, 12.0, 0.10f32)
     } else {
-        (255.0f32, 255.0, 255.0, 0.14f32)
+        (255.0f32, 255.0, 255.0, 0.03f32)
     };
     let keep = 1.0 - strength;
+    let grain = if dark { 9.0f32 } else { 7.0f32 };
+
+    // Cheap deterministic noise: no dependency, stable across samples so a card
+    // does not shimmer when its crop is re-taken after a drag.
+    let mut seed: u32 = 0x9E37_79B9;
 
     for pixel in image.pixels_mut() {
-        let r = pixel[0] as f32 * keep + tr * strength;
-        let g = pixel[1] as f32 * keep + tg * strength;
-        let b = pixel[2] as f32 * keep + tb * strength;
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = ((seed >> 8) & 0xFF) as f32 / 255.0 - 0.5;
+
+        let r = pixel[0] as f32 * keep + tr * strength + noise * grain;
+        let g = pixel[1] as f32 * keep + tg * strength + noise * grain;
+        let b = pixel[2] as f32 * keep + tb * strength + noise * grain;
         pixel[0] = r.clamp(0.0, 255.0) as u8;
         pixel[1] = g.clamp(0.0, 255.0) as u8;
         pixel[2] = b.clamp(0.0, 255.0) as u8;

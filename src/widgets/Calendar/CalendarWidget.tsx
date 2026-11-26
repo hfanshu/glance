@@ -11,13 +11,13 @@ import {
 } from "date-fns";
 
 import type { WidgetProps } from "../registry";
-import { useNow } from "../../lib/useNow";
+import { useTime } from "../../lib/useNow";
 
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 const GRID_CELLS = 42; // six rows, so the card never reflows between months
 
 export function CalendarWidget({ size }: WidgetProps) {
-  const now = useNow(30_000);
+  const now = useTime(false);
 
   if (size !== "lg") return <CompactCalendar size={size} />;
 
@@ -74,7 +74,7 @@ export function CalendarWidget({ size }: WidgetProps) {
 
 /// Calendar in a 180px-tall card: the month plus today, no grid.
 function CompactCalendar({ size }: { size: WidgetProps["size"] }) {
-  const now = useNow(30_000);
+  const now = useTime(false);
   const big = size === "md";
 
   return (

@@ -1,9 +1,11 @@
 /* Design tokens + glass surface.
  *
- * The native layer (DWM accent blur) supplies the real-time blur behind the
- * window; this layer only tints it. Adding `backdrop-filter` here would blur
- * nothing (the window is transparent) and cost GPU time, so it is deliberately
- * absent — except in `solid` mode where we fall back to a synthetic look.
+ * The native layer keeps per-pixel alpha (sheet of glass); the frost itself is a
+ * blurred wallpaper crop rendered as a background image (see
+ * src-tauri/src/platform/win/wallpaper.rs). Adding `backdrop-filter` here would
+ * blur nothing (the window is transparent) and cost GPU time, so it is
+ * deliberately absent - except in `solid` mode, where we fall back to a
+ * synthetic opaque look.
  */
 
 @import "tailwindcss";
@@ -27,34 +29,47 @@
 :root {
   --accent: #0a84ff;
 
-  --glass-bg: rgba(255, 255, 255, 0.55);
-  --glass-border: rgba(255, 255, 255, 0.18);
-  --glass-noise: 0.03;
+  /* Deliberately light: the wallpaper crop carries the colour, this only lifts
+     it enough for the ink to sit on top. */
+  --glass-bg: rgba(255, 255, 255, 0.12);
+  --glass-border: rgba(255, 255, 255, 0.22);
 
   --fg: #1c1c1e;
-  --fg-dim: rgba(28, 28, 30, 0.55);
-  --fg-faint: rgba(28, 28, 30, 0.28);
+  --fg-dim: rgba(28, 28, 30, 0.62);
+  --fg-faint: rgba(28, 28, 30, 0.32);
   --fg-invert: #ffffff;
-  --hairline: rgba(28, 28, 30, 0.08);
+  --hairline: rgba(28, 28, 30, 0.1);
 
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --glass-bg: rgba(28, 28, 30, 0.55);
-  --glass-border: rgba(255, 255, 255, 0.1);
-  --glass-noise: 0.05;
+  --glass-bg: rgba(28, 28, 30, 0.16);
+  --glass-border: rgba(255, 255, 255, 0.12);
 
   --fg: #f5f5f7;
-  --fg-dim: rgba(245, 245, 247, 0.6);
-  --fg-faint: rgba(245, 245, 247, 0.28);
+  --fg-dim: rgba(245, 245, 247, 0.62);
+  --fg-faint: rgba(245, 245, 247, 0.3);
   --fg-invert: #101012;
-  --hairline: rgba(255, 255, 255, 0.09);
+  --hairline: rgba(255, 255, 255, 0.1);
 
   color-scheme: dark;
 }
 
-/* No native blur available: keep it readable rather than fake-milky. */
+/* Adaptive contrast: when the wallpaper behind the card is dark, the surface is
+   too see-through for dark ink, so flip the ink instead of whitening the glass.
+   Driven by the luminance Rust reports with every sample. */
+[data-tone="dark"] {
+  --fg: #f5f5f7;
+  --fg-dim: rgba(245, 245, 247, 0.74);
+  --fg-faint: rgba(245, 245, 247, 0.44);
+  --fg-invert: #101012;
+  --hairline: rgba(255, 255, 255, 0.16);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-bg: rgba(18, 18, 20, 0.10);
+}
+
+/* No usable transparency: keep it readable rather than fake-milky. */
 [data-material="solid"] {
   --glass-bg: rgba(250, 250, 252, 0.94);
 }
@@ -99,8 +114,8 @@ body {
   isolation: isolate;
 }
 
-/* Frost surface = theme tint over an optional blurred wallpaper crop.
-   Both are background layers so a missing sample degrades to the plain tint. */
+/* Frost surface: theme tint over an optional blurred wallpaper crop.
+   Both are background layers, so a missing sample degrades to the plain tint. */
 .widget-frost {
   position: absolute;
   inset: 0;
@@ -137,19 +152,9 @@ body {
   z-index: 2;
 }
 
-/* Fine fractal noise. Keeps flat tints from looking like plastic. */
-.widget-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: var(--glass-noise);
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 140px 140px;
-  z-index: 1;
-}
+/* Grain is baked into the wallpaper texture in Rust, not drawn here.
+   A tiled `feTurbulence` SVG has to be re-rastered on the CPU on every repaint,
+   which cost ~0.8% CPU per window at a 1 Hz tick. */
 
 .widget-content {
   position: relative;

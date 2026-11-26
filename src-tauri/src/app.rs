@@ -146,7 +146,14 @@ pub fn setup(app: &AppHandle) -> Result<()> {
     }
 
     register_hotkey(app);
-    crate::services::telemetry::start(app.clone());
+
+    // Only sample when a widget actually shows the numbers.
+    let needs_telemetry = app.state::<AppState>().config.read(|cfg| {
+        cfg.widgets
+            .iter()
+            .any(|w| w.kind == crate::config::schema::WidgetKind::Sysmon && w.visible)
+    });
+    crate::services::telemetry::start(app.clone(), needs_telemetry);
 
     // Window creation order is not activation order; re-assert once every window
     // exists so none of them can drift below a normal window.
@@ -189,20 +196,22 @@ fn spawn_ticker(app: AppHandle) {
         .spawn(move || {
             let mut tick: u64 = 0;
             loop {
-                std::thread::sleep(Duration::from_millis(250));
+                // 400ms is the slowest cadence that still feels instant for
+                // drag-settle snapping; every wakeup costs a scheduling quantum.
+                std::thread::sleep(Duration::from_millis(400));
                 tick = tick.wrapping_add(1);
 
                 settle_moves(&app);
 
-                if tick % 8 == 0 {
+                if tick % 5 == 0 {
                     sync_fullscreen(&app);
                     // Cheap: only writes when the dirty flag is set.
                     save_if_dirty(&app);
                 }
-                if tick % 16 == 0 {
+                if tick % 10 == 0 {
                     dump_diagnostics(&app);
                 }
-                if tick % 48 == 0 {
+                if tick % 75 == 0 {
                     repin(&app);
                 }
             }
