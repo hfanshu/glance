@@ -109,7 +109,7 @@ pub fn try_acrylic(window: &tauri::WebviewWindow) -> anyhow::Result<()> {
 | 整体点击穿透 | `WS_EX_TRANSPARENT` 与 `WS_EX_LAYERED` 组合，或 Tauri `set_ignore_cursor_events(true)` | 用于「锁定 + 穿透」模式 |
 | 区域内点击 | 需要模型 B 的 `WM_NCHITTEST` 子类化 | MVP 不做 |
 | 拖拽 | 编辑模式下 `startDragging()` | 拖动结束由 `WindowEvent::Moved` 回写 |
-| 拖动时置顶？ | 不置顶，只短暂 `SetWindowPos(HWND_TOP)` 再压回底部 | 否则拖动中可能被别的窗口盖住，手感断 |
+| 拖动时置顶？ | 编辑态整体 `HWND_TOPMOST`，退出编辑再沉底；拖动中不额外置顶 | 只做「拖动中短暂置顶」不够：最大化窗口会把卡片完全盖住，用户根本看不见要拖的东西，也就无从开始拖 |
 
 编辑模式切换：
 

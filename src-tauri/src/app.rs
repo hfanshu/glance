@@ -273,6 +273,13 @@ fn dump_diagnostics(app: &AppHandle) {
 }
 
 /// Re-applies activation style and z-order to every widget window.
+/// Widgets sit at the bottom of the z-order while locked, but must float above
+/// other apps while editing: a maximized window would otherwise hide the cards
+/// completely and there would be nothing to grab.
+fn wants_topmost(mode: Mode, on_top: bool) -> bool {
+    on_top || mode == Mode::Edit
+}
+
 fn finalize_windows(app: &AppHandle) {
     let state = app.state::<AppState>();
     let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
@@ -286,10 +293,10 @@ fn finalize_windows(app: &AppHandle) {
             if let Err(err) = shell::set_no_activate(hwnd, mode == Mode::Lock) {
                 tracing::warn!(%label, "set_no_activate failed: {err}");
             }
-            let result = if on_top {
+            let result = if wants_topmost(mode, on_top) {
                 shell::set_topmost(hwnd, true)
             } else {
-                shell::pin_to_bottom(hwnd)
+                shell::set_topmost(hwnd, false).and_then(|_| shell::pin_to_bottom(hwnd))
             };
             if let Err(err) = result {
                 tracing::warn!(%label, "z-order assert failed: {err}");
@@ -315,12 +322,13 @@ fn repin(app: &AppHandle) {
         return;
     }
     let on_top = debug_on_top(&state.config);
+    let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;
         }
         if let Ok(hwnd) = shell::hwnd_of(&window) {
-            let result = if on_top {
+            let result = if wants_topmost(mode, on_top) {
                 shell::set_topmost(hwnd, true)
             } else {
                 shell::pin_to_bottom(hwnd)
@@ -481,6 +489,7 @@ pub fn apply_mode(app: &AppHandle, mode: Mode) {
         let mut current = state.mode.write().unwrap_or_else(|e| e.into_inner());
         *current = mode;
     }
+    let on_top = debug_on_top(&state.config);
 
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
@@ -490,6 +499,16 @@ pub fn apply_mode(app: &AppHandle, mode: Mode) {
             // Edit mode must be activatable, otherwise the system drag never starts.
             if let Err(err) = shell::set_no_activate(hwnd, mode == Mode::Lock) {
                 tracing::warn!(%label, "set_no_activate failed: {err}");
+            }
+            // Edit mode floats above other apps so the cards are actually visible
+            // and grabbable; lock mode sinks back to the desktop.
+            let result = if wants_topmost(mode, on_top) {
+                shell::set_topmost(hwnd, true)
+            } else {
+                shell::set_topmost(hwnd, false).and_then(|_| shell::pin_to_bottom(hwnd))
+            };
+            if let Err(err) = result {
+                tracing::warn!(%label, "z-order apply failed: {err}");
             }
         }
         let _ = window.emit("shell-state", ShellState { mode: mode.as_str().to_string() });

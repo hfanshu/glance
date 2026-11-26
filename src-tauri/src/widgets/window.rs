@@ -170,7 +170,8 @@ pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
 
     let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
     shell::set_no_activate(hwnd, mode == Mode::Lock)?;
-    if on_top {
+    // Starting straight into edit mode (GLANCE_MODE=edit) must also float.
+    if on_top || mode == Mode::Edit {
         shell::set_topmost(hwnd, true)?;
     } else {
         shell::pin_to_bottom(hwnd)?;
