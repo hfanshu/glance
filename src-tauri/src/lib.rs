@@ -5,6 +5,7 @@
 
 mod app;
 mod config;
+mod dock;
 mod ipc;
 mod logging;
 mod platform;
@@ -57,6 +58,11 @@ pub fn run() {
             ipc::commands::set_material,
             ipc::commands::diagnose,
             ipc::commands::get_wallpaper,
+            ipc::commands::get_dock,
+            ipc::commands::dock_activate,
+            ipc::commands::dock_close,
+            ipc::commands::dock_pin,
+            ipc::commands::dock_set_menu,
             ipc::commands::quit,
         ])
         .build(tauri::generate_context!())

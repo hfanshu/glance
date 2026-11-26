@@ -246,3 +246,57 @@ pub fn get_wallpaper(
 
     serde_json::to_value(sample).map_err(|err| err.to_string())
 }
+
+// ---------------------------------------------------------------- dock
+
+/// Current dock contents (pinned apps + anything running).
+#[tauri::command]
+pub fn get_dock(state: State<AppState>) -> crate::dock::DockState {
+    let dock = state.config.read(|cfg| cfg.dock.clone());
+    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
+    crate::dock::snapshot(&dock, dark)
+}
+
+/// Focus the app's window, or start it when it is not running.
+#[tauri::command]
+pub fn dock_activate(state: State<AppState>, id: String) -> Result<(), String> {
+    let dock = state.config.read(|cfg| cfg.dock.clone());
+    crate::dock::activate(&dock, &id).map_err(|err| format!("{err:#}"))
+}
+
+/// Ask every window of an app to close.
+#[tauri::command]
+pub fn dock_close(id: String) -> Result<(), String> {
+    crate::dock::close_app(&id).map_err(|err| format!("{err:#}"))
+}
+
+/// Pin or unpin an app, persisting the new list immediately.
+#[tauri::command]
+pub fn dock_pin(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    pinned: bool,
+) -> Result<crate::dock::DockState, String> {
+    state.config.mutate(|cfg| {
+        if pinned {
+            if !cfg.dock.pinned.iter().any(|path| path.eq_ignore_ascii_case(&id)) {
+                cfg.dock.pinned.push(id.clone());
+            }
+        } else {
+            cfg.dock.pinned.retain(|path| !path.eq_ignore_ascii_case(&id));
+        }
+    });
+    let _ = state.config.flush();
+
+    let dock = state.config.read(|cfg| cfg.dock.clone());
+    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
+    let snapshot = crate::dock::snapshot(&dock, dark);
+    let _ = app.emit(events::DOCK_CHANGED, &snapshot);
+    Ok(snapshot)
+}
+/// Grows the dock window while its context menu is open.
+#[tauri::command]
+pub fn dock_set_menu(app: AppHandle, open: bool) {
+    crate::dock::fit_menu(&app, open);
+}

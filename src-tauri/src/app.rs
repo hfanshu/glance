@@ -69,6 +69,8 @@ pub struct AppState {
     pub theme: RwLock<ThemeInfo>,
     pub hidden_for_fullscreen: AtomicBool,
     pub moves: Mutex<HashMap<String, PendingMove>>,
+    /// Fingerprint of the last dock snapshot pushed to the WebView.
+    pub dock_signature: Mutex<String>,
     pub started: Instant,
 }
 
@@ -135,6 +137,7 @@ pub fn setup(app: &AppHandle) -> Result<()> {
         theme: RwLock::new(theme),
         hidden_for_fullscreen: AtomicBool::new(false),
         moves: Mutex::new(HashMap::new()),
+        dock_signature: Mutex::new(String::new()),
         started: Instant::now(),
     });
 
@@ -163,6 +166,10 @@ pub fn setup(app: &AppHandle) -> Result<()> {
     // Window creation order is not activation order; re-assert once every window
     // exists so none of them can drift below a normal window.
     finalize_windows(app);
+
+    if let Err(err) = crate::dock::ensure_window(app) {
+        tracing::warn!("dock init failed: {err:#}");
+    }
 
     spawn_ticker(app.clone());
 
@@ -210,6 +217,7 @@ fn spawn_ticker(app: AppHandle) {
 
                 if tick % 5 == 0 {
                     sync_fullscreen(&app);
+                    crate::dock::refresh(&app);
                     // Cheap: only writes when the dirty flag is set.
                     save_if_dirty(&app);
                 }

@@ -10,10 +10,11 @@
 | 项 | 状态 |
 | --- | --- |
 | 阶段 | **M0 技术验证已完成**，进入 M1 外壳与配置 |
-| 代码 | 可运行：Tauri 2 外壳 + `platform/win` 底层 + 4 个真实组件 |
+| 代码 | 可运行：Tauri 2 外壳 + `platform/win` 底层 + 4 个真实组件 + macOS 风格 Dock |
 | M0 结论 | [spikes/m0/REPORT.md](spikes/m0/REPORT.md)（五条验收全绿；材质走「壁纸采样」合成磨砂） |
 | M1 已有 | 编辑态（`Ctrl+Alt+E` 进出、`Esc` 退出）、拖拽 + 8px 网格吸附 + 原子持久化、每卡片选项面板（尺寸 / 显示秒数 / 锁定位置）、显示器变化按锚点重排 |
-| 截图 | `spikes/m0/shots/`（五种材质） · `docs/shots/`（编辑态与选项面板） |
+| Dock | 屏幕底部居中的图标栏：真实图标、悬停放大、运行指示点、点击聚焦或启动、右键菜单（打开 / 关闭窗口 / 固定或移除） |
+| 截图 | `spikes/m0/shots/`（五种材质） · `docs/shots/`（编辑态、选项面板、Dock） |
 | 更新时间 | 2026-11-26 |
 
 已核对的本机环境：
@@ -35,7 +36,6 @@ pnpm install
 `-Top` 会让组件临时置顶，便于在全屏窗口之上截图；`-Material <wallpaper|dwm|blur|acrylic|mica|solid>` 切换材质。
 
 编辑模式（`Ctrl+Alt+E` 进出，`Esc` 退出）：
-
 | 操作 | 说明 |
 | --- | --- |
 | 拖拽 | 按住卡片顶部横条移动，松手吸附到 8px 网格并原子写回配置 |
@@ -106,7 +106,25 @@ rust-desktop-widget/
 
 ---
 
-## 6. 下一步（M1，约 5–7 天）
+## 6. Dock（macOS 底部软件条）
+
+启动后屏幕底部中央会出现一条图标栏：
+
+| 操作 | 效果 |
+| --- | --- |
+| 鼠标划过 | 图标放大，左右邻居跟着起伏 |
+| 单击 | 应用没开就启动它；已开就把窗口切到前台 / 还原最小化 |
+| 右键 | 打开 / 关闭窗口 / 固定到 Dock / 从 Dock 移除 |
+| 图标下方小点 | 表示该应用正在运行 |
+
+图标是从可执行文件里真实提取的（`IShellItemImageFactory`，和资源管理器同一套），
+按「路径 + 修改时间」缓存；Dock 只在运行状态变化时才重绘。
+
+固定应用列表在配置里（`%APPDATA%\Glance\config.json` 的 `dock.pinned`），
+首次启动会探测本机存在的 Chrome / Edge / Windows Terminal / 记事本 / VS Code / 计算器；
+不想要 Dock 就把 `dock.enabled` 设为 `false`。
+
+## 7. 下一步（M1）
 
 M0 的 5 条验收已在 [spikes/m0/REPORT.md](spikes/m0/REPORT.md) 里逐条结案。M1 按优先级：
 
@@ -119,7 +137,7 @@ M0 的 5 条验收已在 [spikes/m0/REPORT.md](spikes/m0/REPORT.md) 里逐条结
 
 ---
 
-## 7. 关键决策（ADR 摘要）
+## 8. 关键决策（ADR 摘要）
 
 | # | 决策 | 理由 | 备注 |
 | --- | --- | --- | --- |

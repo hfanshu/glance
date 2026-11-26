@@ -22,6 +22,12 @@ pub fn migrate(cfg: &mut AppConfig) -> bool {
                 cfg.schema_version = 2;
                 changed = true;
             }
+            2 => {
+                // v3 added the dock. The field is serde-defaulted, so an older
+                // config simply gains the seeded pinned list.
+                cfg.schema_version = 3;
+                changed = true;
+            }
             other => {
                 tracing::warn!(from = other, "unknown schema version, stopping migration");
                 cfg.schema_version = SCHEMA_VERSION;

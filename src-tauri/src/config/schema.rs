@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Transparent margin the window keeps around the card so the CSS shadow is not
 /// clipped by the window bounds (see docs/04 §4). Logical pixels, per side.
@@ -14,11 +14,87 @@ const LAYOUT_MARGIN: i32 = 24;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+pub struct DockConfig {
+    pub enabled: bool,
+    /// Hover magnification factor; 1.0 disables the effect.
+    pub magnification: f32,
+    /// Launch targets in display order. Stored as paths (not indices) so they
+    /// survive restarts even when the app is not currently running.
+    pub pinned: Vec<String>,
+}
+
+impl Default for DockConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            magnification: 1.55,
+            pinned: default_pinned_apps(),
+        }
+    }
+}
+
+/// First-launch pinned set: the always-present Windows tools plus whichever
+/// common apps actually exist on this machine.
+fn default_pinned_apps() -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+
+    let mut push_if_exists = |candidate: String, paths: &mut Vec<String>| {
+        if std::path::Path::new(&candidate).exists() && !paths.contains(&candidate) {
+            paths.push(candidate);
+        }
+    };
+
+    push_if_exists(r"C:\Windows\explorer.exe".to_string(), &mut paths);
+
+    // Browsers: prefer Chrome, fall back to Edge.
+    for candidate in [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ] {
+        if std::path::Path::new(candidate).exists() {
+            paths.push(candidate.to_string());
+            break;
+        }
+    }
+
+    // Terminal: Windows Terminal when installed, otherwise cmd.
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        push_if_exists(
+            format!(r"{local}\Microsoft\WindowsApps\wt.exe"),
+            &mut paths,
+        );
+    }
+    if paths.len() < 3 {
+        push_if_exists(r"C:\Windows\System32\cmd.exe".to_string(), &mut paths);
+    }
+
+    push_if_exists(r"C:\Windows\System32\notepad.exe".to_string(), &mut paths);
+
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        push_if_exists(
+            format!(r"{local}\Programs\Microsoft VS Code\Code.exe"),
+            &mut paths,
+        );
+    }
+
+    push_if_exists(r"C:\Windows\System32\calc.exe".to_string(), &mut paths);
+
+    paths
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
     pub schema_version: u32,
     pub general: GeneralConfig,
     pub theme: ThemeConfig,
     pub widgets: Vec<WidgetConfig>,
+    /// The dock lives outside the widget grid: it is its own always-on-top
+    /// window. Defaults are filled in for configs written before it existed.
+    #[serde(default)]
+    pub dock: DockConfig,
 }
 
 impl Default for AppConfig {
@@ -28,6 +104,7 @@ impl Default for AppConfig {
             general: GeneralConfig::default(),
             theme: ThemeConfig::default(),
             widgets: Vec::new(),
+            dock: DockConfig::default(),
         }
     }
 }

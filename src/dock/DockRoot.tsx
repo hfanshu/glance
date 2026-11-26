@@ -1,0 +1,176 @@
+import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+interface DockItem {
+  id: string;
+  name: string;
+  path: string;
+  icon: string | null;
+  running: boolean;
+  pinned: boolean;
+  minimized: boolean;
+  windowCount: number;
+}
+
+interface DockState {
+  items: DockItem[];
+  iconSize: number;
+  magnification: number;
+  dark: boolean;
+}
+
+/// The macOS-style dock: a glass shelf at the bottom of the screen.
+///
+/// Magnification is computed per item from the hovered index so the items next to
+/// the cursor grow too; widening the items (instead of scaling them in place) is
+/// what pushes neighbours apart, which is the part that makes it feel like a dock.
+export function DockRoot() {
+  const [state, setState] = useState<DockState | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [menu, setMenu] = useState<{ item: DockItem; x: number } | null>(null);
+
+  useEffect(() => {
+    void invoke<DockState>("get_dock")
+      .then(setState)
+      .catch((err: unknown) => console.error("get_dock failed", err));
+
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    void listen<DockState>("dock-changed", (event) => setState(event.payload)).then((off) => {
+      if (disposed) off();
+      else unlisteners.push(off);
+    });
+    return () => {
+      disposed = true;
+      unlisteners.forEach((off) => off());
+    };
+  }, []);
+
+  // The dock is its own document, so it must apply the theme itself.
+  useEffect(() => {
+    if (!state) return;
+    document.documentElement.dataset.theme = state.dark ? "dark" : "light";
+  }, [state]);
+
+  // The menu opens above the shelf, so the window has to grow while it is open.
+  const openMenu = useCallback((item: DockItem, x: number) => {
+    setMenu({ item, x });
+    void invoke("dock_set_menu", { open: true });
+  }, []);
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    void invoke("dock_set_menu", { open: false });
+  }, []);
+
+  // Any click outside the context menu dismisses it.
+  useEffect(() => {
+    if (!menu) return;
+    const dismiss = () => closeMenu();
+    window.addEventListener("pointerdown", dismiss);
+    return () => window.removeEventListener("pointerdown", dismiss);
+  }, [menu, closeMenu]);
+
+  const activate = useCallback((item: DockItem) => {
+    void invoke("dock_activate", { id: item.id }).catch((err: unknown) =>
+      console.warn("dock_activate failed", err),
+    );
+  }, []);
+
+  const patchPinned = useCallback(async (item: DockItem, pinned: boolean) => {
+    try {
+      const next = await invoke<DockState>("dock_pin", { id: item.id, pinned });
+      setState(next);
+    } catch (err) {
+      console.warn("dock_pin failed", err);
+    }
+  }, []);
+
+  const closeApp = useCallback((item: DockItem) => {
+    void invoke("dock_close", { id: item.id }).catch((err: unknown) =>
+      console.warn("dock_close failed", err),
+    );
+  }, []);
+
+  const items = state?.items ?? [];
+  const icon = state?.iconSize ?? 44;
+  const magnification = state?.magnification ?? 1.55;
+
+  const scaleOf = (index: number) => {
+    if (hovered === null || magnification <= 1) return 1;
+    const distance = Math.abs(index - hovered);
+    const falloff = Math.max(0, 1 - distance / 2.6);
+    return 1 + (magnification - 1) * falloff;
+  };
+
+  return (
+    <div className="dock-root" onPointerLeave={() => setHovered(null)}>
+      <div className="dock-bar">
+        {items.length === 0 ? (
+          <span className="dock-empty">没有可显示的应用</span>
+        ) : (
+          items.map((item, index) => {
+            const scale = scaleOf(index);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="dock-item"
+                data-running={item.running}
+                style={{ width: Math.round(icon * scale) }}
+                title={item.name}
+                onPointerEnter={() => setHovered(index)}
+                onFocus={() => setHovered(index)}
+                onClick={() => activate(item)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  openMenu(item, event.clientX);
+                }}
+              >
+                <span
+                  className="dock-icon"
+                  style={{ width: Math.round(icon * scale), height: Math.round(icon * scale) }}
+                >
+                  {item.icon ? (
+                    <img src={item.icon} alt="" draggable={false} />
+                  ) : (
+                    <span className="dock-fallback">{item.name.slice(0, 1)}</span>
+                  )}
+                </span>
+                {item.running ? <span className="dock-dot" aria-hidden="true" /> : null}
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      {menu ? (
+        <div
+          className="dock-menu"
+          style={{ left: menu.x }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <div className="dock-menu-title">{menu.item.name}</div>
+          <button type="button" onClick={() => { activate(menu.item); closeMenu(); }}>
+            {menu.item.running ? "切换到此应用" : "打开"}
+          </button>
+          {menu.item.running ? (
+            <button type="button" onClick={() => { closeApp(menu.item); closeMenu(); }}>
+              关闭窗口
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              void patchPinned(menu.item, !menu.item.pinned);
+              closeMenu();
+            }}
+          >
+            {menu.item.pinned ? "从 Dock 移除" : "固定到 Dock"}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

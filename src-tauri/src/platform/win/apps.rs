@@ -1,0 +1,224 @@
+//! Running-application discovery and activation for the dock.
+//!
+//! The dock needs to answer three questions: which apps own a visible top-level
+//! window, which window belongs to a given executable, and how to bring that
+//! window to the front from a non-foreground process.
+
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+
+use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    BringWindowToTop, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+};
+
+/// Top-level windows that belong to the shell itself rather than to an app.
+const SHELL_CLASSES: [&str; 5] = [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Windows.UI.Core.CoreWindow",
+];
+
+#[derive(Debug, Clone)]
+pub struct AppWindow {
+    pub hwnd: isize,
+    pub path: String,
+    pub title: String,
+    pub minimized: bool,
+}
+
+/// Every visible top-level window that looks like a real application window,
+/// excluding our own process.
+pub fn list() -> Vec<AppWindow> {
+    let own = std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().to_lowercase());
+
+    let mut found: Vec<AppWindow> = Vec::new();
+    let collector = &mut found as *mut Vec<AppWindow>;
+
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(collector as isize));
+    }
+
+    found.retain(|window| {
+        // UWP apps surface as ApplicationFrameHost; without the child CoreWindow
+        // lookup we would show a meaningless entry, so skip them for now.
+        match &own {
+            Some(own_path) if window.path.to_lowercase() == *own_path => false,
+            _ => !window.path.to_lowercase().ends_with("applicationframehost.exe"),
+        }
+    });
+
+    found
+}
+
+unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+    let collector = &mut *(lparam.0 as *mut Vec<AppWindow>);
+
+    if !IsWindowVisible(hwnd).as_bool() {
+        return true.into();
+    }
+    if GetWindowTextLengthW(hwnd) == 0 {
+        return true.into();
+    }
+
+    // Tool windows (palettes, hidden helpers) and anything DWM has cloaked
+    // (suspended UWP apps, other virtual desktops) are not "running apps".
+    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    if ex_style & WS_EX_TOOLWINDOW.0 != 0 && ex_style & WS_EX_APPWINDOW.0 == 0 {
+        return true.into();
+    }
+
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_CLOAKED,
+        &mut cloaked as *mut u32 as *mut _,
+        std::mem::size_of::<u32>() as u32,
+    )
+    .is_ok()
+        && cloaked != 0
+    {
+        return true.into();
+    }
+
+    if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
+        return true.into();
+    }
+
+    let Some(path) = exe_of(hwnd) else {
+        return true.into();
+    };
+
+    collector.push(AppWindow {
+        hwnd: hwnd.0 as isize,
+        path,
+        title: window_title(hwnd),
+        minimized: IsIconic(hwnd).as_bool(),
+    });
+    true.into()
+}
+
+unsafe fn class_name(hwnd: HWND) -> String {
+    let mut buffer = [0u16; 256];
+    let len = GetClassNameW(hwnd, &mut buffer);
+    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
+}
+
+unsafe fn window_title(hwnd: HWND) -> String {
+    let len = GetWindowTextLengthW(hwnd);
+    if len <= 0 {
+        return String::new();
+    }
+    let mut buffer = vec![0u16; len as usize + 1];
+    let written = GetWindowTextW(hwnd, &mut buffer);
+    String::from_utf16_lossy(&buffer[..written.max(0) as usize])
+}
+
+unsafe fn exe_of(hwnd: HWND) -> Option<String> {
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid == 0 {
+        return None;
+    }
+
+    let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut buffer = [0u16; 1024];
+    let mut len = buffer.len() as u32;
+    let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut len)
+        .is_ok();
+    let _ = CloseHandle(handle);
+    if !ok || len == 0 {
+        return None;
+    }
+    Some(OsString::from_wide(&buffer[..len as usize]).to_string_lossy().to_string())
+}
+
+/// Brings a window to the foreground, restoring it first when minimized.
+///
+/// Windows refuses `SetForegroundWindow` for processes that are not the current
+/// foreground app, so the calling thread briefly attaches to both the foreground
+/// thread and the target's thread to borrow their input state.
+pub fn activate(hwnd: isize) -> bool {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    unsafe {
+        let target = HWND(hwnd as *mut core::ffi::c_void);
+        if IsIconic(target).as_bool() {
+            let _ = ShowWindow(target, SW_RESTORE);
+        }
+
+        let foreground = GetForegroundWindow();
+        let foreground_thread = GetWindowThreadProcessId(foreground, None);
+        let target_thread = GetWindowThreadProcessId(target, None);
+        let current = GetCurrentThreadId();
+
+        let mut attached_foreground = false;
+        let mut attached_target = false;
+        if foreground_thread != 0 && foreground_thread != current {
+            attached_foreground = AttachThreadInput(current, foreground_thread, true).as_bool();
+        }
+        if target_thread != 0 && target_thread != current {
+            attached_target = AttachThreadInput(current, target_thread, true).as_bool();
+        }
+
+        let _ = BringWindowToTop(target);
+        let raised = SetForegroundWindow(target).as_bool();
+
+        if attached_target {
+            let _ = AttachThreadInput(current, target_thread, false);
+        }
+        if attached_foreground {
+            let _ = AttachThreadInput(current, foreground_thread, false);
+        }
+
+        // Even when the shell refuses the foreground call the window is restored.
+        raised || !IsIconic(target).as_bool()
+    }
+}
+
+/// Starts an app. `ShellExecuteW` rather than `CreateProcess` so shortcuts and
+/// shell URIs work the same way Explorer does.
+pub fn launch(path: &str) -> bool {
+    let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+
+    unsafe {
+        let result = ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        // ShellExecute reports success as a value greater than 32.
+        result.0 as usize > 32
+    }
+}
+
+/// Politely asks a window to close; the app may still show a save prompt.
+pub fn request_close(hwnd: isize) -> bool {
+    unsafe {
+        PostMessageW(
+            Some(HWND(hwnd as *mut core::ffi::c_void)),
+            WM_CLOSE,
+            WPARAM(0),
+            LPARAM(0),
+        )
+        .is_ok()
+    }
+}
