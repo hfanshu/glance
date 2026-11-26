@@ -217,7 +217,13 @@ body {
 .dock-bar {
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  /* The shelf must grow with the magnified row: as a flex item it would
+     otherwise be clamped to the window and the end icons would spill out.
+     Note: no width: max-content here - that resolves to the content width and
+     the padding then sits outside it, pushing the end icons past the rounded
+     edge. Auto width with lex: 0 0 auto sizes to exactly what is drawn. */
+  flex: 0 0 auto;
+  gap: 12px;
   padding: 7px 10px 9px;
   border-radius: 20px;
   background: var(--dock-bg);
@@ -229,6 +235,9 @@ body {
 
 .dock-item {
   position: relative;
+  /* Magnification widens items; shrinking them instead of letting the row grow
+     makes neighbouring icons overlap, so opt out of flex-shrink entirely. */
+  flex: 0 0 auto;
   height: var(--dock-icon);
   padding: 0;
   border: 0;

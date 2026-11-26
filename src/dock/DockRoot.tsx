@@ -102,7 +102,7 @@ export function DockRoot() {
   const scaleOf = (index: number) => {
     if (hovered === null || magnification <= 1) return 1;
     const distance = Math.abs(index - hovered);
-    const falloff = Math.max(0, 1 - distance / 2.6);
+    const falloff = Math.max(0, 1 - distance / 3.0);
     return 1 + (magnification - 1) * falloff;
   };
 

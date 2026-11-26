@@ -17,7 +17,7 @@ use crate::platform::win::{apps, icons, monitor, shell};
 /// magnification peak so growing icons are never clipped.
 const ICON_BOX: i32 = 44;
 const BAR_PAD: i32 = 10;
-const ITEM_GAP: i32 = 6;
+const ITEM_GAP: i32 = 12;
 /// Gap between the dock and the bottom of the work area (above the taskbar).
 const BOTTOM_GAP: i32 = 10;
 /// Room above the shelf that the context menu occupies. It is reserved
@@ -50,14 +50,25 @@ pub struct DockState {
     pub dark: bool,
 }
 
+/// Sum of the neighbour falloffs used by the magnification curve in
+/// `DockRoot.tsx` (`f(d) = max(0, 1 - |d| / 2.6)`), over every icon that can be
+/// affected. Keep the two in sync: this decides how much horizontal room the
+/// window must reserve.
+const MAG_FALLOFF_SUM: f32 = 1.0 + 2.0 * (1.0 - 1.0 / 3.0) + 2.0 * (1.0 - 2.0 / 3.0);
+
 /// Window size needed for `item_count` icons.
 ///
-/// The extra horizontal slack covers magnification: growing icons widen the row,
-/// and without slack the outermost ones would be clipped by the window edge.
+/// The row widens while an icon is magnified, so the window has to be wide
+/// enough up front: otherwise the bar overflows and the outermost icons are
+/// clipped (visible as a sliver at the edge).
 pub fn window_size(item_count: usize, magnification: f32) -> (i32, i32) {
     let count = item_count.max(1) as i32;
     let content = BAR_PAD * 2 + count * ICON_BOX + (count - 1).max(0) * ITEM_GAP;
-    let slack = ((magnification - 1.0).max(0.0) * ICON_BOX as f32).round() as i32;
+    let growth = (magnification - 1.0).max(0.0) * ICON_BOX as f32 * MAG_FALLOFF_SUM;
+    // The shelf is centred, so it grows `growth / 2` to each side. Keep a margin
+    // on top because the rounded shelf also has its own padding and the end
+    // icons are what goes wrong first if this is too tight.
+    let slack = (growth / 2.0).ceil() as i32 + 18;
     (content + slack * 2, BASE_HEIGHT + MENU_SPACE)
 }
 
