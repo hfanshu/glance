@@ -296,6 +296,33 @@ body {
   opacity: 0.55;
 }
 
+.dock-add {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dock-icon);
+  height: var(--dock-icon);
+  padding: 0;
+  border: 1px dashed var(--fg-faint);
+  border-radius: 12px;
+  color: var(--fg-dim);
+  background: transparent;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.dock-add:hover {
+  color: var(--fg);
+  border-color: var(--fg-dim);
+  background: var(--hairline);
+}
+
 .dock-empty {
   padding: 6px 10px;
   font-size: 11.5px;

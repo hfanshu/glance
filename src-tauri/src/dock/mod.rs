@@ -61,8 +61,11 @@ const MAG_FALLOFF_SUM: f32 = 1.0 + 2.0 * (1.0 - 1.0 / 3.0) + 2.0 * (1.0 - 2.0 / 
 /// The row widens while an icon is magnified, so the window has to be wide
 /// enough up front: otherwise the bar overflows and the outermost icons are
 /// clipped (visible as a sliver at the edge).
+/// One extra slot is reserved for the "add application" button at the end.
+const EXTRA_SLOTS: usize = 1;
+
 pub fn window_size(item_count: usize, magnification: f32) -> (i32, i32) {
-    let count = item_count.max(1) as i32;
+    let count = (item_count + EXTRA_SLOTS).max(1) as i32;
     let content = BAR_PAD * 2 + count * ICON_BOX + (count - 1).max(0) * ITEM_GAP;
     let growth = (magnification - 1.0).max(0.0) * ICON_BOX as f32 * MAG_FALLOFF_SUM;
     // The shelf is centred, so it grows `growth / 2` to each side. Keep a margin

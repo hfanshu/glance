@@ -300,3 +300,34 @@ pub fn dock_pin(
 pub fn dock_set_menu(app: AppHandle, open: bool) {
     crate::dock::fit_menu(&app, open);
 }
+/// Pins an application by path. Used by the dock's "+" button and by dragging
+/// a file onto the dock.
+#[tauri::command]
+pub fn dock_add(app: AppHandle, state: State<AppState>, path: String) -> Result<crate::dock::DockState, String> {
+    let target = path.trim().to_string();
+    if target.is_empty() {
+        return Err("empty path".to_string());
+    }
+    if !std::path::Path::new(&target).exists() {
+        return Err(format!("not found: {target}"));
+    }
+
+    state.config.mutate(|cfg| {
+        if !cfg
+            .dock
+            .pinned
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&target))
+        {
+            cfg.dock.pinned.push(target.clone());
+        }
+    });
+    let _ = state.config.flush();
+
+    // The dock grows, so the window has to be resized to match.
+    crate::dock::ensure_window(&app).map_err(|err| format!("{err:#}"))?;
+
+    let dock = state.config.read(|cfg| cfg.dock.clone());
+    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
+    Ok(crate::dock::snapshot(&dock, dark))
+}

@@ -120,7 +120,17 @@ rust-desktop-widget/
 图标是从可执行文件里真实提取的（`IShellItemImageFactory`，和资源管理器同一套），
 按「路径 + 修改时间」缓存；Dock 只在运行状态变化时才重绘。
 
-固定应用列表在配置里（`%APPDATA%\Glance\config.json` 的 `dock.pinned`），
+### 添加图标
+
+三种方式：
+
+1. **点 Dock 末尾的 `+`** —— 弹出系统文件选择器，选 `.exe` 或 `.lnk` 即可加入（最常用）。
+2. **右键正在运行的应用图标 → 固定到 Dock** —— 适合把当前开着的程序留下来。
+3. **把文件拖到 Dock 上** —— 拖入的 exe/快捷方式会直接固定。
+
+固定列表存在 `%APPDATA%\Glance\config.json` 的 `dock.pinned`（绝对路径数组），也可以手改。
+右键「从 Dock 移除」可以把图标移出列表；应用只是在运行、没被固定的话，关掉后会自动消失。
+
 首次启动会探测本机存在的 Chrome / Edge / Windows Terminal / 记事本 / VS Code / 计算器；
 不想要 Dock 就把 `dock.enabled` 设为 `false`。
 

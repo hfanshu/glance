@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 
 interface DockItem {
   id: string;
@@ -89,11 +91,60 @@ export function DockRoot() {
     }
   }, []);
 
+  // Adds an application by path. Both the "+" button and drag-and-drop land here.
+  const addPath = useCallback(async (path: string) => {
+    try {
+      const next = await invoke<DockState>("dock_add", { path });
+      setState(next);
+      return true;
+    } catch (err) {
+      console.warn("dock_add failed", err);
+      return false;
+    }
+  }, []);
+
+  const pickApp = useCallback(async () => {
+    try {
+      const selected = await openFileDialog({
+        multiple: false,
+        directory: false,
+        title: "选择要添加到 Dock 的程序",
+        filters: [{ name: "程序与快捷方式", extensions: ["exe", "lnk", "bat", "cmd"] }],
+      });
+      if (typeof selected === "string") await addPath(selected);
+    } catch (err) {
+      console.warn("file dialog failed", err);
+    }
+  }, [addPath]);
+
   const closeApp = useCallback((item: DockItem) => {
     void invoke("dock_close", { id: item.id }).catch((err: unknown) =>
       console.warn("dock_close failed", err),
     );
   }, []);
+
+  // Dropping a file (or a shortcut) onto the dock pins it.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void getCurrentWebviewWindow()
+      .onDragDropEvent((event) => {
+        if (event.payload.type !== "drop") return;
+        const paths = event.payload.paths ?? [];
+        void (async () => {
+          for (const path of paths) await addPath(path);
+        })();
+      })
+      .then((off) => {
+        if (disposed) off();
+        else unlisten = off;
+      })
+      .catch((err: unknown) => console.warn("drag-drop unavailable", err));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [addPath]);
 
   const items = state?.items ?? [];
   const icon = state?.iconSize ?? 44;
@@ -145,6 +196,16 @@ export function DockRoot() {
             );
           })
         )}
+
+        <button
+          type="button"
+          className="dock-add"
+          title="添加应用"
+          aria-label="添加应用"
+          onClick={() => void pickApp()}
+        >
+          +
+        </button>
       </div>
 
       {menu ? (
