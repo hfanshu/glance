@@ -16,6 +16,7 @@ const expression = `(() => {
     i,
     w: Math.round(el.getBoundingClientRect().width),
     left: Math.round(el.getBoundingClientRect().left),
+    name: el.getAttribute("title") ?? "",
   }));
   const icon = document.querySelector('.dock-icon');
   return JSON.stringify({
@@ -47,7 +48,7 @@ ws.addEventListener("message", (event) => {
     if (value) {
       const data = JSON.parse(value);
       console.log(`innerWidth=${data.innerWidth} dpr=${data.dpr} bar=${JSON.stringify(data.bar)} count=${data.count}`);
-      console.log("items:", data.items.map((it) => `${it.i}:${it.w}@${it.left}`).join(" "));
+      console.log("items:", data.items.map((it) => `${it.i}:${it.name}`).join(" | "));
     } else {
       console.log("no value:", JSON.stringify(message).slice(0, 400));
     }

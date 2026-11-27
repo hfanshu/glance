@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -27,10 +27,23 @@ interface DockState {
 /// Magnification is computed per item from the hovered index so the items next to
 /// the cursor grow too; widening the items (instead of scaling them in place) is
 /// what pushes neighbours apart, which is the part that makes it feel like a dock.
+///
+/// Reordering uses pointer events rather than HTML5 drag-and-drop: the dock lives
+/// in a non-activating window where native drag sessions are unreliable, and
+/// pointer tracking also lets us draw a live insertion gap.
 export function DockRoot() {
   const [state, setState] = useState<DockState | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ item: DockItem; x: number } | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+
+  // Latest snapshot for the drag handler, which outlives a render.
+  const stateRef = useRef<DockState | null>(null);
+  stateRef.current = state;
+  const dropRef = useRef<number | null>(null);
+  /// Set right after a drag so the trailing click does not also launch the app.
+  const justDragged = useRef(false);
 
   useEffect(() => {
     void invoke<DockState>("get_dock")
@@ -55,12 +68,11 @@ export function DockRoot() {
     document.documentElement.dataset.theme = state.dark ? "dark" : "light";
   }, [state]);
 
-  // The menu opens above the shelf, so the window has to grow first: showing it
-  // in an unsized window clips it for a frame, which looks like a stutter.
   const openMenu = useCallback((item: DockItem, x: number) => {
-    void invoke("dock_set_menu", { open: true })
-      .catch((err: unknown) => console.warn("dock_set_menu failed", err))
-      .finally(() => setMenu({ item, x }));
+    setMenu({ item, x });
+    void invoke("dock_set_menu", { open: true }).catch((err: unknown) =>
+      console.warn("dock_set_menu failed", err),
+    );
   }, []);
 
   const closeMenu = useCallback(() => {
@@ -82,24 +94,33 @@ export function DockRoot() {
     );
   }, []);
 
+  const closeApp = useCallback((item: DockItem) => {
+    void invoke("dock_close", { id: item.id }).catch((err: unknown) =>
+      console.warn("dock_close failed", err),
+    );
+  }, []);
+
   const patchPinned = useCallback(async (item: DockItem, pinned: boolean) => {
     try {
-      const next = await invoke<DockState>("dock_pin", { id: item.id, pinned });
-      setState(next);
+      setState(await invoke<DockState>("dock_pin", { id: item.id, pinned }));
     } catch (err) {
       console.warn("dock_pin failed", err);
     }
   }, []);
 
-  // Adds an application by path. Both the "+" button and drag-and-drop land here.
   const addPath = useCallback(async (path: string) => {
     try {
-      const next = await invoke<DockState>("dock_add", { path });
-      setState(next);
-      return true;
+      setState(await invoke<DockState>("dock_add", { path }));
     } catch (err) {
       console.warn("dock_add failed", err);
-      return false;
+    }
+  }, []);
+
+  const moveItem = useCallback(async (id: string, index: number) => {
+    try {
+      setState(await invoke<DockState>("dock_move", { id, index }));
+    } catch (err) {
+      console.warn("dock_move failed", err);
     }
   }, []);
 
@@ -117,11 +138,55 @@ export function DockRoot() {
     }
   }, [addPath]);
 
-  const closeApp = useCallback((item: DockItem) => {
-    void invoke("dock_close", { id: item.id }).catch((err: unknown) =>
-      console.warn("dock_close failed", err),
-    );
-  }, []);
+  // Pointer drag: measure the item centres once, then track the insertion gap.
+  const beginDrag = useCallback(
+    (event: React.PointerEvent<HTMLElement>, index: number) => {
+      if (event.button !== 0) return;
+      const centers = Array.from(document.querySelectorAll<HTMLElement>(".dock-item")).map(
+        (node) => {
+          const rect = node.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        },
+      );
+      const startX = event.clientX;
+      let moved = false;
+
+      const onMove = (moveEvent: PointerEvent) => {
+        if (!moved && Math.abs(moveEvent.clientX - startX) < 5) return;
+        moved = true;
+        setDragIndex(index);
+        let target = centers.findIndex((center) => moveEvent.clientX < center);
+        if (target === -1) target = centers.length;
+        dropRef.current = target;
+        setDropIndex(target);
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        const target = dropRef.current;
+        dropRef.current = null;
+        setDragIndex(null);
+        setDropIndex(null);
+        if (!moved || target === null) return;
+
+        justDragged.current = true;
+        const items = stateRef.current?.items ?? [];
+        const dragged = items[index];
+        if (!dragged) return;
+        // How many pinned icons end up in front of the dropped one (not counting
+        // the dragged icon itself, which is being moved).
+        const before = items
+          .slice(0, target)
+          .filter((item, itemIndex) => item.pinned && itemIndex !== index).length;
+        void moveItem(dragged.id, before);
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [moveItem],
+  );
 
   // Dropping a file (or a shortcut) onto the dock pins it.
   useEffect(() => {
@@ -130,6 +195,7 @@ export function DockRoot() {
     void getCurrentWebviewWindow()
       .onDragDropEvent((event) => {
         if (event.payload.type !== "drop") return;
+        // Narrowing is lost inside the async closure, so copy the paths out.
         const paths = event.payload.paths ?? [];
         void (async () => {
           for (const path of paths) await addPath(path);
@@ -150,52 +216,70 @@ export function DockRoot() {
   const icon = state?.iconSize ?? 44;
   const magnification = state?.magnification ?? 1.55;
 
+  // Magnification pauses while dragging: growing neighbours would move the very
+  // gaps the drop marker is measured against.
+  const activeHover = dragIndex === null ? hovered : null;
+
   const scaleOf = (index: number) => {
-    if (hovered === null || magnification <= 1) return 1;
-    const distance = Math.abs(index - hovered);
+    if (activeHover === null || magnification <= 1) return 1;
+    const distance = Math.abs(index - activeHover);
     const falloff = Math.max(0, 1 - distance / 3.0);
     return 1 + (magnification - 1) * falloff;
   };
 
+  const nodes = items.map((item, index) => {
+    const scale = scaleOf(index);
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className="dock-item"
+        data-running={item.running}
+        data-dragging={dragIndex === index}
+        style={{ width: Math.round(icon * scale) }}
+        title={item.name}
+        onPointerEnter={() => setHovered(index)}
+        onPointerDown={(event) => beginDrag(event, index)}
+        onClick={() => {
+          // A drag ends with a click; do not also launch the app.
+          if (justDragged.current) {
+            justDragged.current = false;
+            return;
+          }
+          activate(item);
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu(item, event.clientX);
+        }}
+      >
+        <span
+          className="dock-icon"
+          style={{ width: Math.round(icon * scale), height: Math.round(icon * scale) }}
+        >
+          {item.icon ? (
+            <img src={item.icon} alt="" draggable={false} />
+          ) : (
+            <span className="dock-fallback">{item.name.slice(0, 1)}</span>
+          )}
+        </span>
+        {item.running ? <span className="dock-dot" aria-hidden="true" /> : null}
+      </button>
+    );
+  });
+
+  if (dropIndex !== null) {
+    nodes.splice(
+      dropIndex,
+      0,
+      <span key="drop-marker" className="dock-drop-marker" aria-hidden="true" />,
+    );
+  }
+
   return (
     <div className="dock-root" onPointerLeave={() => setHovered(null)}>
-      <div className="dock-bar">
-        {items.length === 0 ? (
-          <span className="dock-empty">没有可显示的应用</span>
-        ) : (
-          items.map((item, index) => {
-            const scale = scaleOf(index);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="dock-item"
-                data-running={item.running}
-                style={{ width: Math.round(icon * scale) }}
-                title={item.name}
-                onPointerEnter={() => setHovered(index)}
-                onFocus={() => setHovered(index)}
-                onClick={() => activate(item)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  openMenu(item, event.clientX);
-                }}
-              >
-                <span
-                  className="dock-icon"
-                  style={{ width: Math.round(icon * scale), height: Math.round(icon * scale) }}
-                >
-                  {item.icon ? (
-                    <img src={item.icon} alt="" draggable={false} />
-                  ) : (
-                    <span className="dock-fallback">{item.name.slice(0, 1)}</span>
-                  )}
-                </span>
-                {item.running ? <span className="dock-dot" aria-hidden="true" /> : null}
-              </button>
-            );
-          })
-        )}
+      <div className="dock-bar" data-dragging={dragIndex !== null}>
+        {items.length === 0 ? <span className="dock-empty">没有可显示的应用</span> : nodes}
 
         <button
           type="button"
@@ -215,11 +299,23 @@ export function DockRoot() {
           onPointerDown={(event) => event.stopPropagation()}
         >
           <div className="dock-menu-title">{menu.item.name}</div>
-          <button type="button" onClick={() => { activate(menu.item); closeMenu(); }}>
+          <button
+            type="button"
+            onClick={() => {
+              activate(menu.item);
+              closeMenu();
+            }}
+          >
             {menu.item.running ? "切换到此应用" : "打开"}
           </button>
           {menu.item.running ? (
-            <button type="button" onClick={() => { closeApp(menu.item); closeMenu(); }}>
+            <button
+              type="button"
+              onClick={() => {
+                closeApp(menu.item);
+                closeMenu();
+              }}
+            >
               关闭窗口
             </button>
           ) : null}

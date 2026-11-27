@@ -65,6 +65,7 @@ pub fn run() {
             ipc::commands::dock_pin,
             ipc::commands::dock_set_menu,
             ipc::commands::dock_add,
+            ipc::commands::dock_move,
             ipc::commands::quit,
         ])
         .build(tauri::generate_context!())

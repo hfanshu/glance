@@ -235,6 +235,7 @@ body {
 
 .dock-item {
   position: relative;
+  cursor: grab;
   /* Magnification widens items; shrinking them instead of letting the row grow
      makes neighbouring icons overlap, so opt out of flex-shrink entirely. */
   flex: 0 0 auto;
@@ -282,6 +283,34 @@ body {
   font-weight: 600;
   color: #fff;
   background: var(--accent);
+}
+
+/* ---------- drag to reorder ---------- */
+
+.dock-bar[data-dragging="true"] .dock-item {
+  cursor: grabbing;
+}
+
+.dock-item[data-dragging="true"] {
+  z-index: 3;
+}
+
+.dock-item[data-dragging="true"] .dock-icon {
+  transform: translateX(-50%) translateY(-7px);
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.45));
+}
+
+/* Occupies the gap without widening the row: the negative margins eat the
+   neighbouring icon spacing. */
+.dock-drop-marker {
+  flex: 0 0 auto;
+  align-self: flex-end;
+  width: 3px;
+  height: var(--dock-icon);
+  margin: 0 -1px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .dock-dot {

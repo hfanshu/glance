@@ -331,3 +331,37 @@ pub fn dock_add(app: AppHandle, state: State<AppState>, path: String) -> Result<
     let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
     Ok(crate::dock::snapshot(&dock, dark))
 }
+/// Moves an application to `index` in the dock order.
+///
+/// Dragging something that is not pinned yet pins it at that position: the dock
+/// order is the pinned list, so "put it here" and "keep it here" are the same
+/// gesture.
+#[tauri::command]
+pub fn dock_move(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    index: usize,
+) -> Result<crate::dock::DockState, String> {
+    state.config.mutate(|cfg| {
+        let pinned = &mut cfg.dock.pinned;
+        match pinned.iter().position(|path| path.eq_ignore_ascii_case(&id)) {
+            Some(from) => {
+                let moved = pinned.remove(from);
+                let to = index.min(pinned.len());
+                pinned.insert(to, moved);
+            }
+            None => {
+                let to = index.min(pinned.len());
+                pinned.insert(to, id.clone());
+            }
+        }
+    });
+    let _ = state.config.flush();
+
+    crate::dock::ensure_window(&app).map_err(|err| format!("{err:#}"))?;
+
+    let dock = state.config.read(|cfg| cfg.dock.clone());
+    let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
+    Ok(crate::dock::snapshot(&dock, dark))
+}
