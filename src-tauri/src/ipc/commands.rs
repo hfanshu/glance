@@ -397,3 +397,30 @@ pub fn dock_close_picker(app: AppHandle) {
 pub async fn detect_location() -> Result<(f64, f64), String> {
     crate::platform::win::geo::current_coordinates().map_err(|err| format!("{err:#}"))
 }
+/// Whether the app is registered to run at login.
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|err| format!("{err}"))
+}
+
+/// Turns the login item on or off and stores the choice.
+#[tauri::command]
+pub fn set_autostart(
+    app: AppHandle,
+    state: State<AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let manager = app.autolaunch();
+    if enabled {
+        manager.enable().map_err(|err| format!("{err}"))?;
+    } else {
+        manager.disable().map_err(|err| format!("{err}"))?;
+    }
+
+    state.config.mutate(|cfg| cfg.general.autostart = enabled);
+    let _ = state.config.flush();
+    Ok(enabled)
+}

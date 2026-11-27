@@ -33,7 +33,7 @@ interface DockState {
 export function DockRoot() {
   const [state, setState] = useState<DockState | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
-  const [menu, setMenu] = useState<{ item: DockItem; x: number } | null>(null);
+  const [menu, setMenu] = useState<{ item: DockItem | null; x: number } | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
@@ -67,12 +67,28 @@ export function DockRoot() {
     document.documentElement.dataset.theme = state.dark ? "dark" : "light";
   }, [state]);
 
-  const openMenu = useCallback((item: DockItem, x: number) => {
+  const openMenu = useCallback((item: DockItem | null, x: number) => {
     setMenu({ item, x });
     void invoke("dock_set_menu", { open: true }).catch((err: unknown) =>
       console.warn("dock_set_menu failed", err),
     );
   }, []);
+
+  const [autostart, setAutostart] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (menu?.item != null) return;
+    void invoke<boolean>("get_autostart")
+      .then(setAutostart)
+      .catch((err: unknown) => console.warn("get_autostart failed", err));
+  }, [menu]);
+
+  const toggleAutostart = useCallback(async () => {
+    try {
+      setAutostart(await invoke<boolean>("set_autostart", { enabled: !autostart }));
+    } catch (err) {
+      console.warn("set_autostart failed", err);
+    }
+  }, [autostart]);
 
   const closeMenu = useCallback(() => {
     setMenu(null);
@@ -270,7 +286,16 @@ export function DockRoot() {
 
   return (
     <div className="dock-root" onPointerLeave={() => setHovered(null)}>
-      <div className="dock-bar" data-dragging={dragIndex !== null}>
+      <div
+        className="dock-bar"
+        data-dragging={dragIndex !== null}
+        onContextMenu={(event) => {
+          // Icons and the "+" button handle their own context menu.
+          if ((event.target as HTMLElement).closest(".dock-item, .dock-add")) return;
+          event.preventDefault();
+          openMenu(null, event.clientX);
+        }}
+      >
         {items.length === 0 ? <span className="dock-empty">没有可显示的应用</span> : nodes}
 
         <button
@@ -290,36 +315,59 @@ export function DockRoot() {
           style={{ left: menu.x }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="dock-menu-title">{menu.item.name}</div>
-          <button
-            type="button"
-            onClick={() => {
-              activate(menu.item);
-              closeMenu();
-            }}
-          >
-            {menu.item.running ? "切换到此应用" : "打开"}
-          </button>
-          {menu.item.running ? (
-            <button
-              type="button"
-              onClick={() => {
-                closeApp(menu.item);
-                closeMenu();
-              }}
-            >
-              关闭窗口
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              void patchPinned(menu.item, !menu.item.pinned);
-              closeMenu();
-            }}
-          >
-            {menu.item.pinned ? "从 Dock 移除" : "固定到 Dock"}
-          </button>
+          {menu.item ? (
+            <>
+              <div className="dock-menu-title">{menu.item.name}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  activate(menu.item!);
+                  closeMenu();
+                }}
+              >
+                {menu.item.running ? "切换到此应用" : "打开"}
+              </button>
+              {menu.item.running ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeApp(menu.item!);
+                    closeMenu();
+                  }}
+                >
+                  关闭窗口
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  void patchPinned(menu.item!, !menu.item!.pinned);
+                  closeMenu();
+                }}
+              >
+                {menu.item.pinned ? "从 Dock 移除" : "固定到 Dock"}
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="dock-menu-title">Glance</div>
+              <button type="button" onClick={() => void toggleAutostart()}>
+                <span>开机自启</span>
+                <span className="dock-menu-check" data-on={autostart === true}>
+                  {autostart === null ? "…" : autostart ? "开" : "关"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  void invoke("quit").catch((err: unknown) => console.warn("quit failed", err));
+                }}
+              >
+                退出 Glance
+              </button>
+            </>
+          )}
         </div>
       ) : null}
     </div>

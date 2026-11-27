@@ -38,9 +38,9 @@ pub fn run() {
                     .build(),
             )
             .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_autostart::init(
+            .plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                Some(vec!["--minimized"]),
+                None,
             ));
     }
 
@@ -71,6 +71,8 @@ pub fn run() {
             ipc::commands::dock_open_picker,
             ipc::commands::dock_close_picker,
             ipc::commands::detect_location,
+            ipc::commands::get_autostart,
+            ipc::commands::set_autostart,
             ipc::commands::quit,
         ])
         .build(tauri::generate_context!())

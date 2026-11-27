@@ -172,6 +172,7 @@ pub fn setup(app: &AppHandle) -> Result<()> {
     }
 
     spawn_ticker(app.clone());
+    sync_autostart(app);
 
     tracing::info!("startup complete in {:?}", app.state::<AppState>().started.elapsed());
     Ok(())
@@ -195,6 +196,31 @@ pub fn requested_material(config: &ConfigStore) -> Material {
     config
         .read(|cfg| Material::parse(&cfg.theme.material))
         .unwrap_or(Material::Auto)
+}
+
+/// Keeps the Windows login item in sync with `general.autostart`.
+///
+/// The plugin is only a bridge: registering the app to run at login happens when
+/// `enable()` is called, so the stored preference has to be applied explicitly on
+/// every start (it also repairs the entry if the user removes it by hand).
+pub fn sync_autostart(app: &AppHandle) {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let wanted = app.state::<AppState>().config.read(|cfg| cfg.general.autostart);
+    let manager = app.autolaunch();
+
+    match (wanted, manager.is_enabled()) {
+        (true, Ok(false)) => match manager.enable() {
+            Ok(()) => tracing::info!("autostart enabled"),
+            Err(err) => tracing::warn!("autostart enable failed: {err}"),
+        },
+        (false, Ok(true)) => match manager.disable() {
+            Ok(()) => tracing::info!("autostart disabled"),
+            Err(err) => tracing::warn!("autostart disable failed: {err}"),
+        },
+        (_, Err(err)) => tracing::warn!("autostart state unreadable: {err}"),
+        _ => {}
+    }
 }
 
 pub fn debug_on_top(config: &ConfigStore) -> bool {
