@@ -70,6 +70,7 @@ pub fn run() {
             ipc::commands::app_icons,
             ipc::commands::dock_open_picker,
             ipc::commands::dock_close_picker,
+            ipc::commands::detect_location,
             ipc::commands::quit,
         ])
         .build(tauri::generate_context!())

@@ -1,6 +1,7 @@
 import { Lock } from "lucide-react";
 
 import type { WidgetConfig, WidgetSize } from "../lib/ipc";
+import { WeatherLocation } from "./WeatherLocation";
 
 interface WidgetMenuProps {
   widget: WidgetConfig;
@@ -42,6 +43,10 @@ export function WidgetMenu({ widget, onPatch, onClose }: WidgetMenuProps) {
             ))}
           </div>
         </div>
+
+        {widget.kind === "weather" ? (
+          <WeatherLocation options={options} onPatch={onPatch} />
+        ) : null}
 
         {widget.kind === "clock" ? (
           <div className="widget-menu-row">

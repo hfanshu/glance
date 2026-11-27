@@ -390,3 +390,10 @@ pub async fn dock_open_picker(app: AppHandle) -> Result<(), String> {
 pub fn dock_close_picker(app: AppHandle) {
     crate::dock::close_picker(&app);
 }
+/// Current coordinates from the Windows location service.
+///
+/// Async so the blocking WinRT call stays off the UI thread.
+#[tauri::command]
+pub async fn detect_location() -> Result<(f64, f64), String> {
+    crate::platform::win::geo::current_coordinates().map_err(|err| format!("{err:#}"))
+}

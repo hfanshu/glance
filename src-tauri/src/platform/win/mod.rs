@@ -4,6 +4,7 @@
 pub mod apps;
 pub mod backdrop;
 pub mod fullscreen;
+pub mod geo;
 pub mod icons;
 pub mod monitor;
 pub mod registry;

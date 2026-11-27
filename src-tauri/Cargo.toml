@@ -37,6 +37,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.8"
+windows-future = "0.3"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",
@@ -48,6 +49,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
+    "Foundation",
+    "Devices_Geolocation",
 ] }
 
 # Keep debug builds fast to link; ship-optimized settings live in `--release`.
