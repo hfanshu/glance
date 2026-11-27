@@ -113,6 +113,12 @@ fn pretty_name(path: &str) -> String {
 
 /// Builds the dock contents: pinned apps first (in configured order), then any
 /// other app that currently owns a visible window.
+/// The executable a dock entry really stands for. Shortcuts are resolved so a
+/// pinned `.lnk` and the running process are recognised as the same app.
+fn target_of(path: &str) -> String {
+    icons::resolve_shortcut(path).unwrap_or_else(|| path.to_string())
+}
+
 pub fn snapshot(dock: &DockConfig, dark: bool) -> DockState {
     let windows = apps::list();
     let icon_px = (ICON_BOX as u32) * 3;
@@ -121,7 +127,10 @@ pub fn snapshot(dock: &DockConfig, dark: bool) -> DockState {
     let mut seen: Vec<String> = Vec::new();
 
     for path in &dock.pinned {
-        let key = path.to_lowercase();
+        // Match on the resolved target, but keep the shortcut itself as the id:
+        // its name is the localized one and it launches with its own arguments.
+        let target = target_of(path);
+        let key = target.to_lowercase();
         if seen.contains(&key) {
             continue;
         }
@@ -129,7 +138,7 @@ pub fn snapshot(dock: &DockConfig, dark: bool) -> DockState {
 
         let owned: Vec<&apps::AppWindow> = windows
             .iter()
-            .filter(|window| window.path.eq_ignore_ascii_case(path))
+            .filter(|window| window.path.eq_ignore_ascii_case(&target))
             .collect();
 
         items.push(DockItem {
@@ -313,9 +322,10 @@ pub fn refresh(app: &AppHandle) {
 /// Brings an app to the front, or starts it when it is not running.
 pub fn activate(dock: &DockConfig, id: &str) -> Result<()> {
     let windows = apps::list();
+    let target = target_of(id);
     let owned: Vec<&apps::AppWindow> = windows
         .iter()
-        .filter(|window| window.path.eq_ignore_ascii_case(id))
+        .filter(|window| window.path.eq_ignore_ascii_case(&target))
         .collect();
 
     if let Some(window) = owned
@@ -337,10 +347,11 @@ pub fn activate(dock: &DockConfig, id: &str) -> Result<()> {
 /// Asks every window of an app to close.
 pub fn close_app(id: &str) -> Result<()> {
     let windows = apps::list();
+    let target = target_of(id);
     let mut closed = 0;
     for window in windows
         .iter()
-        .filter(|window| window.path.eq_ignore_ascii_case(id))
+        .filter(|window| window.path.eq_ignore_ascii_case(&target))
     {
         if apps::request_close(window.hwnd) {
             closed += 1;

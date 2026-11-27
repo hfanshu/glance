@@ -10,14 +10,18 @@ use std::sync::Mutex;
 
 use base64::Engine as _;
 use image::{ImageFormat, RgbaImage};
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{SIZE, TRUE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
 };
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
+    IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SIIGBF_ICONONLY, ShellLink,
 };
 
 static CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
@@ -176,4 +180,81 @@ pub fn display_name(path: &str) -> String {
 #[allow(dead_code)]
 fn _assert_true() -> bool {
     TRUE.as_bool()
+}
+
+// ------------------------------------------------------------ shortcut targets
+
+/// COM apartment for one call. Window matching happens on whichever thread the
+/// caller runs on, so each entry point initialises its own apartment.
+struct ComApartment(bool);
+
+impl ComApartment {
+    fn new() -> Self {
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        // RPC_E_CHANGED_MODE means someone already initialised this thread with a
+        // different model; COM is usable either way, so this is not an error.
+        Self(hr.is_ok())
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+static SHORTCUT_TARGETS: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+
+/// Resolves a `.lnk` to the executable it points at, cached per (path, mtime).
+///
+/// Pinned entries deliberately keep the shortcut path - its name is the localized
+/// one ("微信" rather than "Weixin") and it launches with the shortcut's own
+/// arguments - but window matching has to use the real executable, otherwise a
+/// pinned shortcut and the running app show up as two separate icons.
+pub fn resolve_shortcut(path: &str) -> Option<String> {
+    if !path.to_ascii_lowercase().ends_with(".lnk") {
+        return None;
+    }
+    let stamp = std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let key = format!("{path}|{stamp}");
+
+    if let Ok(mut cache) = SHORTCUT_TARGETS.lock() {
+        let cache = cache.get_or_insert_with(HashMap::new);
+        if let Some(hit) = cache.get(&key) {
+            return hit.clone();
+        }
+        let resolved = unsafe { read_link_target(path) };
+        cache.insert(key, resolved.clone());
+        return resolved;
+    }
+    unsafe { read_link_target(path) }
+}
+
+unsafe fn read_link_target(path: &str) -> Option<String> {
+    let _apartment = ComApartment::new();
+    let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+    let persist: IPersistFile = link.cast().ok()?;
+
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    persist.Load(PCWSTR(wide.as_ptr()), Default::default()).ok()?;
+
+    let mut buffer = [0u16; 1024];
+    link.GetPath(&mut buffer, std::ptr::null_mut(), 0).ok()?;
+    let end = buffer.iter().position(|value| *value == 0)?;
+    if end == 0 {
+        return None;
+    }
+    let target = String::from_utf16_lossy(&buffer[..end]);
+    if target.is_empty() {
+        None
+    } else {
+        Some(target)
+    }
 }
