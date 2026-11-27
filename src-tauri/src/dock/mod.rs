@@ -420,7 +420,7 @@ pub struct InstalledApp {
 pub fn app_icons(paths: &[String]) -> Vec<Option<String>> {
     paths
         .iter()
-        .map(|path| icons::data_url(path, 48))
+        .map(|path| icons::data_url(path, 64))
         .collect()
 }
 
@@ -558,8 +558,8 @@ pub fn ensure_picker(app: &AppHandle, mode: &str) -> Result<()> {
         return Ok(());
     }
 
-    let width = 460.0;
-    let height = 560.0;
+    let width = 480.0;
+    let height = 600.0;
     let window = WebviewWindowBuilder::new(
         app,
         PICKER_LABEL,

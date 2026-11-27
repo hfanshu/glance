@@ -152,40 +152,40 @@ export function AppPicker() {
         </button>
       </div>
 
-      <div className="picker-list">
+      <div className="picker-grid">
         {apps === null ? (
           <div className="picker-empty">正在扫描已安装的应用…</div>
         ) : filtered.length === 0 ? (
           <div className="picker-empty">没有匹配的应用</div>
         ) : (
           filtered.map((app) => (
-            <div className="picker-row" key={`${app.name}|${app.path}`}>
+            <div className="picker-cell-wrap" key={`${app.name}|${app.path}`}>
               <button
                 type="button"
-                className="picker-item"
+                className="picker-cell"
                 data-busy={busyPath === app.path}
                 title={app.path}
                 onClick={() => void choose(app)}
               >
-                <span className="picker-icon">
+                <span className="picker-cell-icon">
                   {icons[app.path] ? (
                     <img src={icons[app.path] ?? ""} alt="" draggable={false} />
                   ) : (
                     <span className="picker-icon-fallback">{app.name.slice(0, 1)}</span>
                   )}
                 </span>
-                <span className="picker-name">{app.name}</span>
+                <span className="picker-cell-name">{app.name}</span>
               </button>
               {mode === "launch" ? (
                 <button
                   type="button"
-                  className="picker-pin"
+                  className="picker-cell-pin"
                   title="固定到 Dock"
                   aria-label="固定到 Dock"
                   data-done={pinned === app.path}
                   onClick={() => void pin(app)}
                 >
-                  <Pin size={11} strokeWidth={2.2} />
+                  <Pin size={10} strokeWidth={2.4} />
                 </button>
               ) : null}
             </div>
