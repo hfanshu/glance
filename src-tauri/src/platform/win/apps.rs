@@ -10,15 +10,19 @@ use std::os::windows::ffi::OsStringExt;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next,
+    PROCESSENTRY32W, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
-    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumThreadWindows, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+    WM_CLOSE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 /// Windows smaller than this are not application windows: hidden single-instance
@@ -243,5 +247,133 @@ pub fn request_close(hwnd: isize) -> bool {
             LPARAM(0),
         )
         .is_ok()
+    }
+}
+
+// ------------------------------------------------- hidden (tray) windows
+
+/// Classes that belong to plumbing rather than to an app's visible window: IME
+/// hosts, Qt/Chromium message windows, power-notification helpers.
+fn is_plumbing_class(class: &str) -> bool {
+    class.is_empty()
+        || class.contains("MessageWindow")
+        || class.contains("IME")
+        || class.starts_with("Base_")
+        || class.starts_with("DisplayICC")
+        || class.starts_with("Chrome_System")
+}
+
+struct HiddenCollector {
+    best: Option<(i64, isize)>,
+}
+
+unsafe extern "system" fn collect_hidden(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+    let collector = &mut *(lparam.0 as *mut HiddenCollector);
+    let title = window_title(hwnd);
+    if title.is_empty() {
+        return true.into();
+    }
+    if is_plumbing_class(&class_name(hwnd)) {
+        return true.into();
+    }
+    let mut rect = RECT::default();
+    if GetWindowRect(hwnd, &mut rect).is_err() {
+        return true.into();
+    }
+    let area = (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64;
+    // Tray helpers are tiny; a real main window is not.
+    if area < 60_000 {
+        return true.into();
+    }
+    if collector.best.map(|(best, _)| area > best).unwrap_or(true) {
+        collector.best = Some((area, hwnd.0 as isize));
+    }
+    true.into()
+}
+
+fn process_image(pid: u32) -> Option<String> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let result =
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut size);
+        let _ = CloseHandle(handle);
+        result.ok()?;
+        Some(String::from_utf16_lossy(&buffer[..size as usize]))
+    }
+}
+
+fn pids_for_path(target: &str) -> Vec<u32> {
+    let mut pids = Vec::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return pids;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                if let Some(path) = process_image(entry.th32ProcessID) {
+                    if path.eq_ignore_ascii_case(target) {
+                        pids.push(entry.th32ProcessID);
+                    }
+                }
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    pids
+}
+
+/// Finds an app's window even when it is not a top-level window any more.
+///
+/// Apps that minimise to the tray (WeChat among them) re-parent their main window
+/// under a message-only window, so `EnumWindows` stops seeing it and a second
+/// launch is the only way to "open" them - which spawns a duplicate process. The
+/// window is still reachable through its owning thread.
+pub fn hidden_window(target: &str) -> Option<isize> {
+    let pids = pids_for_path(target);
+    if pids.is_empty() {
+        return None;
+    }
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else {
+            return None;
+        };
+        let mut entry = THREADENTRY32 {
+            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut collector = HiddenCollector { best: None };
+        if Thread32First(snapshot, &mut entry).is_ok() {
+            loop {
+                if pids.contains(&entry.th32OwnerProcessID) {
+                    let context = LPARAM(&mut collector as *mut HiddenCollector as isize);
+                    let _ = EnumThreadWindows(entry.th32ThreadID, Some(collect_hidden), context);
+                }
+                if Thread32Next(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        collector.best.map(|(_, hwnd)| hwnd)
+    }
+}
+
+/// Brings a hidden window back and reports whether it actually became visible.
+pub fn restore_hidden_window(hwnd: isize) -> bool {
+    let window = HWND(hwnd as *mut core::ffi::c_void);
+    unsafe {
+        let _ = ShowWindow(window, SW_SHOW);
+        let _ = ShowWindow(window, SW_RESTORE);
+        activate(hwnd);
+        IsWindowVisible(window).as_bool()
     }
 }

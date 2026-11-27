@@ -5,6 +5,9 @@
 //! dock must be visible above other applications while widgets live at the bottom
 //! of the z-order.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use anyhow::{anyhow, Result};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -119,6 +122,28 @@ fn target_of(path: &str) -> String {
     icons::resolve_shortcut(path).unwrap_or_else(|| path.to_string())
 }
 
+/// Cached "does this app have a hidden tray window" answer.
+///
+/// The lookup walks every process and thread, so it only runs for pinned apps
+/// that currently have no visible window, and only once a minute.
+static HIDDEN_WINDOWS: Mutex<Option<HashMap<String, (std::time::Instant, bool)>>> = Mutex::new(None);
+const HIDDEN_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn has_hidden_window(target: &str) -> bool {
+    let Ok(mut guard) = HIDDEN_WINDOWS.lock() else {
+        return false;
+    };
+    let cache = guard.get_or_insert_with(HashMap::new);
+    if let Some((at, value)) = cache.get(target) {
+        if at.elapsed() < HIDDEN_TTL {
+            return *value;
+        }
+    }
+    let value = apps::hidden_window(target).is_some();
+    cache.insert(target.to_string(), (std::time::Instant::now(), value));
+    value
+}
+
 pub fn snapshot(dock: &DockConfig, dark: bool) -> DockState {
     let windows = apps::list();
     let icon_px = (ICON_BOX as u32) * 3;
@@ -141,15 +166,23 @@ pub fn snapshot(dock: &DockConfig, dark: bool) -> DockState {
             .filter(|window| window.path.eq_ignore_ascii_case(&target))
             .collect();
 
+        // A tray-minimised app still counts as running: it has no top-level
+        // window, but its window is alive and can be restored.
+        let tray_hidden = owned.is_empty() && has_hidden_window(&target);
+
         items.push(DockItem {
             id: path.clone(),
             name: pretty_name(path),
             path: path.clone(),
             icon: icons::data_url(path, icon_px),
-            running: !owned.is_empty(),
+            running: !owned.is_empty() || tray_hidden,
             pinned: true,
-            minimized: !owned.is_empty() && owned.iter().all(|window| window.minimized),
-            window_count: owned.len(),
+            minimized: if tray_hidden {
+                true
+            } else {
+                !owned.is_empty() && owned.iter().all(|window| window.minimized)
+            },
+            window_count: if tray_hidden { 1 } else { owned.len() },
         });
     }
 
@@ -335,6 +368,15 @@ pub fn activate(dock: &DockConfig, id: &str) -> Result<()> {
     {
         apps::activate(window.hwnd);
         return Ok(());
+    }
+
+    // Tray-minimised apps (WeChat, QQ, ...) have no top-level window, so the only
+    // way to show them without spawning a second instance is to wake the hidden
+    // window directly.
+    if let Some(hwnd) = apps::hidden_window(&target) {
+        if apps::restore_hidden_window(hwnd) {
+            return Ok(());
+        }
     }
 
     if dock.pinned.iter().any(|path| path.eq_ignore_ascii_case(id)) && apps::launch(id) {
