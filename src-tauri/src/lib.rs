@@ -70,6 +70,8 @@ pub fn run() {
             ipc::commands::app_icons,
             ipc::commands::dock_open_picker,
             ipc::commands::dock_close_picker,
+            ipc::commands::get_picker_mode,
+            ipc::commands::launch_path,
             ipc::commands::detect_location,
             ipc::commands::get_autostart,
             ipc::commands::set_autostart,

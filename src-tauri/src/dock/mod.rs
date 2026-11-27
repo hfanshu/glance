@@ -64,8 +64,9 @@ const MAG_FALLOFF_SUM: f32 = 1.0 + 2.0 * (1.0 - 1.0 / 3.0) + 2.0 * (1.0 - 2.0 / 
 /// The row widens while an icon is magnified, so the window has to be wide
 /// enough up front: otherwise the bar overflows and the outermost icons are
 /// clipped (visible as a sliver at the edge).
-/// One extra slot is reserved for the "add application" button at the end.
-const EXTRA_SLOTS: usize = 1;
+/// Extra slots reserved after the app icons: the "all programmes" folder and the
+/// "+" (add) button.
+const EXTRA_SLOTS: usize = 2;
 
 pub fn window_size(item_count: usize, magnification: f32) -> (i32, i32) {
     let count = (item_count + EXTRA_SLOTS).max(1) as i32;
@@ -425,6 +426,17 @@ pub fn app_icons(paths: &[String]) -> Vec<Option<String>> {
 
 pub const PICKER_LABEL: &str = "dock-picker";
 
+/// `add` while the panel pins the chosen app, `launch` while it starts it. The
+/// panel reads this on mount and follows `picker-mode` events afterwards.
+static PICKER_MODE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn picker_mode() -> String {
+    PICKER_MODE
+        .lock()
+        .map(|mode| mode.clone())
+        .unwrap_or_else(|_| "add".to_string())
+}
+
 /// When the picker was last shown. Blur events that arrive right after opening
 /// are ignored: the window manager can refuse the initial focus, and hiding on
 /// that would make the picker flash and vanish.
@@ -521,11 +533,26 @@ pub fn installed_apps() -> Vec<InstalledApp> {
 }
 
 /// Shows the app picker above the dock, creating it on first use.
-pub fn ensure_picker(app: &AppHandle) -> Result<()> {
+/// `mode` is `add` (pin the chosen app) or `launch` (start it right away, which
+/// is what the "all programmes" folder in the dock does).
+pub fn ensure_picker(app: &AppHandle, mode: &str) -> Result<()> {
+    let title = if mode == "launch" {
+        "所有程序"
+    } else {
+        "添加应用"
+    };
+    if let Ok(mut current) = PICKER_MODE.lock() {
+        *current = mode.to_string();
+    }
+
     if let Some(window) = app.get_webview_window(PICKER_LABEL) {
         if let Ok(mut shown) = PICKER_SHOWN_AT.lock() {
             *shown = Some(std::time::Instant::now());
         }
+        // Tell the live panel which mode to be in; recreating the window would
+        // lose the scanned app list for no benefit.
+        let _ = window.emit("picker-mode", mode);
+        let _ = window.set_title(title);
         window.show()?;
         window.set_focus()?;
         return Ok(());
@@ -538,7 +565,7 @@ pub fn ensure_picker(app: &AppHandle) -> Result<()> {
         PICKER_LABEL,
         WebviewUrl::App("index.html?kind=picker".into()),
     )
-    .title("添加应用")
+    .title(title)
     .inner_size(width, height)
     .decorations(false)
     .transparent(true)

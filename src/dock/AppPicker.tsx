@@ -1,21 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { Search } from "lucide-react";
+import { Pin, Search } from "lucide-react";
 
 interface InstalledApp {
   name: string;
   path: string;
 }
 
-/// "Add application" palette: every start-menu and desktop shortcut, searchable.
-///
-/// It is a separate window on purpose - the dock itself never takes focus, so a
-/// search box living there could not receive typing.
+/// Two jobs share one panel:
+/// - `add` (from the "+" button): pin the chosen app to the dock.
+/// - `launch` (from the "all programmes" folder): start it immediately, with a
+///   pin affordance for the ones worth keeping.
+type PickerMode = "add" | "launch";
+
 export function AppPicker() {
   const [apps, setApps] = useState<InstalledApp[] | null>(null);
+  const [mode, setMode] = useState<PickerMode>("add");
   const [query, setQuery] = useState("");
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
   // Icons arrive in batches: extracting ~250 shell icons up front would stall the
   // list for seconds on first open.
   const [icons, setIcons] = useState<Record<string, string | null>>({});
@@ -25,7 +30,35 @@ export function AppPicker() {
     void invoke<InstalledApp[]>("list_installed_apps")
       .then(setApps)
       .catch((err: unknown) => console.error("list_installed_apps failed", err));
+    void invoke<string>("get_picker_mode")
+      .then((value) => setMode(value === "launch" ? "launch" : "add"))
+      .catch((err: unknown) => console.warn("get_picker_mode failed", err));
     inputRef.current?.focus();
+  }, []);
+
+  // The window stays alive between openings, so the mode can change underneath.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("picker-mode", (event) => {
+      setMode(event.payload === "launch" ? "launch" : "add");
+      inputRef.current?.focus();
+    }).then((off) => {
+      if (disposed) off();
+      else unlisten = off;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") void invoke("dock_close_picker");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {
@@ -59,14 +92,6 @@ export function AppPicker() {
     };
   }, [apps]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") void invoke("dock_close_picker");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   const filtered = useMemo(() => {
     const all = apps ?? [];
     const needle = query.trim().toLowerCase();
@@ -74,14 +99,25 @@ export function AppPicker() {
     return all.filter((app) => app.name.toLowerCase().includes(needle));
   }, [apps, query]);
 
-  const addApp = async (path: string) => {
-    setBusyPath(path);
+  const choose = async (app: InstalledApp) => {
+    setBusyPath(app.path);
     try {
-      await invoke("dock_add", { path });
+      if (mode === "launch") await invoke("launch_path", { path: app.path });
+      else await invoke("dock_add", { path: app.path });
       await invoke("dock_close_picker");
     } catch (err) {
-      console.warn("dock_add failed", err);
+      console.warn("picker action failed", err);
       setBusyPath(null);
+    }
+  };
+
+  const pin = async (app: InstalledApp) => {
+    try {
+      await invoke("dock_add", { path: app.path });
+      setPinned(app.path);
+      window.setTimeout(() => setPinned((current) => (current === app.path ? null : current)), 1200);
+    } catch (err) {
+      console.warn("dock_add failed", err);
     }
   };
 
@@ -93,7 +129,7 @@ export function AppPicker() {
         title: "选择程序",
         filters: [{ name: "程序与快捷方式", extensions: ["exe", "lnk", "bat", "cmd", "url"] }],
       });
-      if (typeof selected === "string") await addApp(selected);
+      if (typeof selected === "string") await choose({ name: selected, path: selected });
     } catch (err) {
       console.warn("file dialog failed", err);
     }
@@ -107,7 +143,7 @@ export function AppPicker() {
           ref={inputRef}
           className="picker-input"
           value={query}
-          placeholder="搜索已安装的应用…"
+          placeholder={mode === "launch" ? "搜索并启动应用…" : "搜索已安装的应用…"}
           spellCheck={false}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -123,28 +159,44 @@ export function AppPicker() {
           <div className="picker-empty">没有匹配的应用</div>
         ) : (
           filtered.map((app) => (
-            <button
-              key={`${app.name}|${app.path}`}
-              type="button"
-              className="picker-item"
-              data-busy={busyPath === app.path}
-              title={app.path}
-              onClick={() => void addApp(app.path)}
-            >
-              <span className="picker-icon">
-                {icons[app.path] ? (
-                  <img src={icons[app.path] ?? ""} alt="" draggable={false} />
-                ) : (
-                  <span className="picker-icon-fallback">{app.name.slice(0, 1)}</span>
-                )}
-              </span>
-              <span className="picker-name">{app.name}</span>
-            </button>
+            <div className="picker-row" key={`${app.name}|${app.path}`}>
+              <button
+                type="button"
+                className="picker-item"
+                data-busy={busyPath === app.path}
+                title={app.path}
+                onClick={() => void choose(app)}
+              >
+                <span className="picker-icon">
+                  {icons[app.path] ? (
+                    <img src={icons[app.path] ?? ""} alt="" draggable={false} />
+                  ) : (
+                    <span className="picker-icon-fallback">{app.name.slice(0, 1)}</span>
+                  )}
+                </span>
+                <span className="picker-name">{app.name}</span>
+              </button>
+              {mode === "launch" ? (
+                <button
+                  type="button"
+                  className="picker-pin"
+                  title="固定到 Dock"
+                  aria-label="固定到 Dock"
+                  data-done={pinned === app.path}
+                  onClick={() => void pin(app)}
+                >
+                  <Pin size={11} strokeWidth={2.2} />
+                </button>
+              ) : null}
+            </div>
           ))
         )}
       </div>
 
-      <div className="picker-foot">{filtered.length} 个应用 · Esc 关闭</div>
+      <div className="picker-foot">
+        {filtered.length} 个应用 ·{" "}
+        {mode === "launch" ? "点一下启动 · 📌 固定到 Dock · Esc 关闭" : "点一下加入 Dock · Esc 关闭"}
+      </div>
     </div>
   );
 }

@@ -870,3 +870,78 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
+/* ---------- dock: "all programmes" folder ---------- */
+
+.dock-folder {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dock-icon);
+  height: var(--dock-icon);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.dock-folder svg {
+  fill: currentColor;
+  opacity: 0.85;
+}
+
+.dock-folder:hover {
+  color: var(--fg);
+  background: var(--hairline);
+}
+
+/* ---------- picker: row with a pin affordance ---------- */
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.picker-row .picker-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-pin {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease,
+    background 120ms ease;
+}
+
+.picker-row:hover .picker-pin {
+  opacity: 1;
+}
+
+.picker-pin:hover {
+  color: var(--accent);
+  background: var(--hairline);
+}
+
+.picker-pin[data-done="true"] {
+  opacity: 1;
+  color: var(--accent);
+}

@@ -141,7 +141,7 @@ export function DockRoot() {
 
   // The dock cannot take focus, so the searchable list is its own window.
   const pickApp = useCallback(() => {
-    void invoke("dock_open_picker").catch((err: unknown) =>
+    void invoke("dock_open_picker", { mode: "add" }).catch((err: unknown) =>
       console.warn("dock_open_picker failed", err),
     );
   }, []);
@@ -297,6 +297,25 @@ export function DockRoot() {
         }}
       >
         {items.length === 0 ? <span className="dock-empty">没有可显示的应用</span> : nodes}
+
+        <button
+          type="button"
+          className="dock-folder"
+          title="所有程序"
+          aria-label="所有程序"
+          onClick={() =>
+            void invoke("dock_open_picker", { mode: "launch" }).catch((err: unknown) =>
+              console.warn("dock_open_picker failed", err),
+            )
+          }
+        >
+          <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="6.4" height="6.4" rx="1.9" />
+            <rect x="11.1" y="2.5" width="6.4" height="6.4" rx="1.9" />
+            <rect x="2.5" y="11.1" width="6.4" height="6.4" rx="1.9" />
+            <rect x="11.1" y="11.1" width="6.4" height="6.4" rx="1.9" />
+          </svg>
+        </button>
 
         <button
           type="button"

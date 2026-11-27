@@ -382,8 +382,28 @@ pub async fn app_icons(paths: Vec<String>) -> Vec<Option<String>> {
 /// Async on purpose: creating a window from the main thread deadlocks, because
 /// the builder dispatches the work back to the main thread and then waits.
 #[tauri::command]
-pub async fn dock_open_picker(app: AppHandle) -> Result<(), String> {
-    crate::dock::ensure_picker(&app).map_err(|err| format!("{err:#}"))
+pub async fn dock_open_picker(app: AppHandle, mode: Option<String>) -> Result<(), String> {
+    let mode = mode.unwrap_or_else(|| "add".to_string());
+    crate::dock::ensure_picker(&app, &mode).map_err(|err| format!("{err:#}"))
+}
+
+/// Which mode the picker window is in (`add` or `launch`).
+#[tauri::command]
+pub fn get_picker_mode() -> String {
+    crate::dock::picker_mode()
+}
+
+/// Starts a shortcut or executable without touching the dock configuration.
+#[tauri::command]
+pub async fn launch_path(path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).exists() {
+        return Err(format!("not found: {path}"));
+    }
+    if crate::platform::win::apps::launch(&path) {
+        Ok(())
+    } else {
+        Err(format!("cannot launch: {path}"))
+    }
 }
 
 #[tauri::command]
