@@ -40,10 +40,19 @@ pub fn anchored_rect(widget: &WidgetConfig, monitor: &MonitorInfo) -> Rect {
 
 /// Resolves which monitor a widget belongs to and where its card should sit.
 ///
-/// Returns `reanchored = true` when the stored coordinates no longer describe a
-/// usable position, so the caller can persist the new rect. Two triggers:
-/// the configured monitor is gone, or the card no longer fits its work area
-/// (which is what a resolution change looks like).
+/// Returns `persist = true` when the stored coordinates no longer describe a
+/// usable position, so the caller can write the corrected rect back.
+///
+/// Monitor identity is matched in this order:
+/// 1. the stored fingerprint (GDI device name + size),
+/// 2. the monitor whose work area contains the stored rect - GDI renumbers
+///    `\\.\DISPLAYn` whenever a display is plugged or unplugged, so an exact
+///    match is not something we can rely on across restarts,
+/// 3. the primary monitor.
+///
+/// Re-anchoring only happens when the rect does not fit the chosen work area.
+/// Treating a renamed monitor as "the screen is gone" used to throw away the
+/// position the user had dragged the card to.
 fn resolve_geometry(widget: &WidgetConfig) -> Result<(MonitorInfo, Rect, bool)> {
     let monitors = monitor::enumerate();
     if monitors.is_empty() {
@@ -58,31 +67,37 @@ fn resolve_geometry(widget: &WidgetConfig) -> Result<(MonitorInfo, Rect, bool)> 
             .cloned()
     });
 
-    let mut reanchored = stored.is_some() && exact.is_none();
-    let monitor = match exact {
-        Some(found) => found,
-        // The configured screen is gone (or was never recorded): fall back to the
-        // primary and recompute from the anchor instead of reusing stale pixels.
-        None => monitors
-            .iter()
-            .find(|m| m.primary)
-            .cloned()
-            .unwrap_or_else(|| monitors[0].clone()),
-    };
+    let containing = monitors.iter().find(|m| {
+        let (work_w, work_h) = m.work_size_logical();
+        let center_x = widget.rect.x + widget.rect.w / 2;
+        let center_y = widget.rect.y + widget.rect.h / 2;
+        center_x >= 0 && center_y >= 0 && center_x < work_w && center_y < work_h
+    });
 
+    let monitor = exact
+        .or_else(|| containing.cloned())
+        .unwrap_or_else(|| {
+            monitors
+                .iter()
+                .find(|m| m.primary)
+                .cloned()
+                .unwrap_or_else(|| monitors[0].clone())
+        });
+
+    let (work_w, work_h) = monitor.work_size_logical();
     let mut rect = widget.rect;
-    if !reanchored {
-        let (work_w, work_h) = monitor.work_size_logical();
-        let fits = rect.x >= 0
-            && rect.y >= 0
-            && rect.x + rect.w <= work_w
-            && rect.y + rect.h <= work_h;
-        if !fits {
-            reanchored = true;
-        }
-    }
-    if reanchored {
+    let fits = rect.x >= 0
+        && rect.y >= 0
+        && rect.x + rect.w <= work_w
+        && rect.y + rect.h <= work_h;
+
+    // Rewrite the record when the position had to move, or when only the monitor
+    // identity changed (so the config converges on the current name).
+    let mut persist = monitor.fingerprint.as_str() != stored.unwrap_or_default();
+
+    if !fits {
         rect = anchored_rect(widget, &monitor);
+        persist = true;
         tracing::info!(
             id = %widget.id,
             stored = stored.unwrap_or("<none>"),
@@ -92,7 +107,7 @@ fn resolve_geometry(widget: &WidgetConfig) -> Result<(MonitorInfo, Rect, bool)> 
         );
     }
 
-    Ok((monitor, rect, reanchored))
+    Ok((monitor, rect, persist))
 }
 
 /// Logical card rect -> physical window rect on the given monitor.
@@ -120,11 +135,12 @@ pub fn spawn(app: &AppHandle, widget: &WidgetConfig) -> Result<WebviewWindow> {
     }
 
     let state = app.state::<AppState>();
-    let (monitor, rect, reanchored) = resolve_geometry(widget)?;
+    let (monitor, rect, persist) = resolve_geometry(widget)?;
     let ((phys_x, phys_y), (win_w, win_h)) = window_geometry(&monitor, rect);
 
-    // Persist a re-anchored layout so the next start is already correct.
-    if reanchored {
+    // Persist a corrected layout (moved card or renamed monitor) so the next
+    // start is already correct.
+    if persist {
         state.config.mutate(|cfg| {
             if let Some(entry) = cfg.widgets.iter_mut().find(|w| w.id == widget.id) {
                 entry.rect = rect;

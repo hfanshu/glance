@@ -404,6 +404,7 @@ fn settle_moves(app: &AppHandle) {
             .collect()
     };
 
+    let moved = !due.is_empty();
     for (label, pending) in due {
         let Some(window) = app.get_webview_window(&label) else {
             continue;
@@ -466,6 +467,16 @@ fn settle_moves(app: &AppHandle) {
 
         // The sampled wallpaper crop is position-dependent.
         let _ = window.emit(crate::ipc::events::WALLPAPER_REFRESH, ());
+    }
+
+    // Write immediately: waiting for the periodic save leaves a couple of seconds
+    // in which quitting or crashing loses the drag the user just finished.
+    if !moved {
+        return;
+    }
+    let state = app.state::<AppState>();
+    if let Err(err) = state.config.flush() {
+        tracing::warn!("failed to flush widget positions: {err:#}");
     }
 }
 
