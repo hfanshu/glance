@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 
 interface DockItem {
   id: string;
@@ -124,19 +123,12 @@ export function DockRoot() {
     }
   }, []);
 
-  const pickApp = useCallback(async () => {
-    try {
-      const selected = await openFileDialog({
-        multiple: false,
-        directory: false,
-        title: "选择要添加到 Dock 的程序",
-        filters: [{ name: "程序与快捷方式", extensions: ["exe", "lnk", "bat", "cmd"] }],
-      });
-      if (typeof selected === "string") await addPath(selected);
-    } catch (err) {
-      console.warn("file dialog failed", err);
-    }
-  }, [addPath]);
+  // The dock cannot take focus, so the searchable list is its own window.
+  const pickApp = useCallback(() => {
+    void invoke("dock_open_picker").catch((err: unknown) =>
+      console.warn("dock_open_picker failed", err),
+    );
+  }, []);
 
   // Pointer drag: measure the item centres once, then track the insertion gap.
   const beginDrag = useCallback(

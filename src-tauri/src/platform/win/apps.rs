@@ -8,18 +8,24 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowTextLengthW,
+    BringWindowToTop, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
     SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
     WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
+
+/// Windows smaller than this are not application windows: hidden single-instance
+/// helpers are 16x16 and suspended Electron/UWP windows report a 160x28 ghost.
+/// Minimized windows are exempt - Windows reports the shrunk rect for them.
+const MIN_WINDOW_W: i32 = 200;
+const MIN_WINDOW_H: i32 = 120;
 
 /// Top-level windows that belong to the shell itself rather than to an app.
 const SHELL_CLASSES: [&str; 5] = [
@@ -94,7 +100,24 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows::core
         return true.into();
     }
 
-    if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
+    let class = class_name(hwnd);
+    if SHELL_CLASSES.contains(&class.as_str()) {
+        return true.into();
+    }
+    // Tauri/Electron single-instance helpers register a "<app>-sic" class and a
+    // 16x16 window; they are plumbing, not applications.
+    if class.ends_with("-sic") {
+        return true.into();
+    }
+
+    let mut rect = RECT::default();
+    if GetWindowRect(hwnd, &mut rect).is_err() {
+        return true.into();
+    }
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    let minimized = IsIconic(hwnd).as_bool();
+    if !minimized && (width < MIN_WINDOW_W || height < MIN_WINDOW_H) {
         return true.into();
     }
 
@@ -106,7 +129,7 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows::core
         hwnd: hwnd.0 as isize,
         path,
         title: window_title(hwnd),
-        minimized: IsIconic(hwnd).as_bool(),
+        minimized,
     });
     true.into()
 }

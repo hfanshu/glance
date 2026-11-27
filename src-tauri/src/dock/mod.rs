@@ -97,7 +97,11 @@ fn pretty_name(path: &str) -> String {
         "taskmgr" => "任务管理器".into(),
         "devenv" => "Visual Studio".into(),
         other => {
-            // Fall back to the file name with its first letter capitalised.
+            // Keep the shortcut's own casing ("7-Zip File Manager"); only plain
+            // lowercase stems get their first letter capitalised.
+            if stem.chars().any(|character| character.is_uppercase()) {
+                return stem;
+            }
             let mut chars = other.chars();
             match chars.next() {
                 Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -346,4 +350,193 @@ pub fn close_app(id: &str) -> Result<()> {
         return Err(anyhow!("no closable window for {id}"));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- app picker
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub name: String,
+    pub path: String,
+}
+
+/// Icons for a batch of paths. The picker asks for them in chunks so the list
+/// appears immediately instead of waiting on ~250 shell icon extractions.
+pub fn app_icons(paths: &[String]) -> Vec<Option<String>> {
+    paths
+        .iter()
+        .map(|path| icons::data_url(path, 48))
+        .collect()
+}
+
+pub const PICKER_LABEL: &str = "dock-picker";
+
+/// When the picker was last shown. Blur events that arrive right after opening
+/// are ignored: the window manager can refuse the initial focus, and hiding on
+/// that would make the picker flash and vanish.
+static PICKER_SHOWN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+const PICKER_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Start-menu shortcuts plus desktop shortcuts: the set of things a person
+/// actually thinks of as "installed apps".
+fn shortcut_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(program_data) = std::env::var("ProgramData") {
+        roots.push(
+            std::path::Path::new(&program_data)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        roots.push(
+            std::path::Path::new(&app_data)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    if let Ok(user_profile) = std::env::var("USERPROFILE") {
+        roots.push(std::path::Path::new(&user_profile).join("Desktop"));
+    }
+    if let Ok(public) = std::env::var("PUBLIC") {
+        roots.push(std::path::Path::new(&public).join("Desktop"));
+    }
+    roots.into_iter().filter(|path| path.is_dir()).collect()
+}
+
+fn walk_shortcuts(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>, depth: usize) {
+    if depth > 6 || out.len() > 600 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk_shortcuts(&path, out, depth + 1);
+            continue;
+        }
+        let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if matches!(ext.to_ascii_lowercase().as_str(), "lnk" | "url" | "exe") {
+            out.push(path);
+        }
+    }
+}
+
+/// Every installed app a shortcut is registered for, sorted by name.
+pub fn installed_apps() -> Vec<InstalledApp> {
+    let mut files = Vec::new();
+    for root in shortcut_roots() {
+        walk_shortcuts(&root, &mut files, 0);
+    }
+
+    let mut apps: Vec<InstalledApp> = files
+        .into_iter()
+        .filter_map(|path| {
+            let stem = path.file_stem()?.to_string_lossy().to_string();
+            let lower = stem.to_lowercase();
+            // Maintenance noise nobody wants in a launcher.
+            if lower.contains("uninstall")
+                || lower.contains("readme")
+                || lower.contains("卸载")
+                || lower.contains("帮助")
+                || lower.contains("www.")
+            {
+                return None;
+            }
+            Some(InstalledApp {
+                name: stem,
+                path: path.to_string_lossy().to_string(),
+            })
+        })
+        .collect();
+
+    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    // The same product is often registered both in the start menu and on the
+    // desktop; show it once. Sorted by name, so duplicates are adjacent.
+    apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    apps.truncate(400);
+    apps
+}
+
+/// Shows the app picker above the dock, creating it on first use.
+pub fn ensure_picker(app: &AppHandle) -> Result<()> {
+    if let Some(window) = app.get_webview_window(PICKER_LABEL) {
+        if let Ok(mut shown) = PICKER_SHOWN_AT.lock() {
+            *shown = Some(std::time::Instant::now());
+        }
+        window.show()?;
+        window.set_focus()?;
+        return Ok(());
+    }
+
+    let width = 460.0;
+    let height = 560.0;
+    let window = WebviewWindowBuilder::new(
+        app,
+        PICKER_LABEL,
+        WebviewUrl::App("index.html?kind=picker".into()),
+    )
+    .title("添加应用")
+    .inner_size(width, height)
+    .decorations(false)
+    .transparent(true)
+    .shadow(true)
+    .resizable(false)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .focused(true)
+    .visible(false)
+    .build()?;
+
+    if let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) {
+        let (work_w, work_h) = primary.work_size_logical();
+        let scale = primary.scale;
+        let dock_top =
+            primary.work_top + (((work_h - BASE_HEIGHT - BOTTOM_GAP) as f64).max(0.0) * scale) as i32;
+        let x = primary.work_left + (((work_w as f64 - width) / 2.0).max(0.0) * scale) as i32;
+        let y = (dock_top as f64 - (height + 12.0) * scale).max(0.0) as i32;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+
+    if let Ok(mut shown) = PICKER_SHOWN_AT.lock() {
+        *shown = Some(std::time::Instant::now());
+    }
+    window.show()?;
+    window.set_focus()?;
+
+    // Behaves like a popover, but not so eagerly that it dismisses itself while
+    // the window manager is still handing it the focus.
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Focused(false) = event {
+            let recent = PICKER_SHOWN_AT
+                .lock()
+                .ok()
+                .and_then(|shown| *shown)
+                .map(|shown| shown.elapsed() < PICKER_BLUR_GRACE)
+                .unwrap_or(false);
+            if recent {
+                return;
+            }
+            if let Some(picker) = handle.get_webview_window(PICKER_LABEL) {
+                let _ = picker.hide();
+            }
+        }
+    });
+    Ok(())
+}
+
+pub fn close_picker(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PICKER_LABEL) {
+        let _ = window.hide();
+    }
 }

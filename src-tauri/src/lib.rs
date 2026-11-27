@@ -66,6 +66,10 @@ pub fn run() {
             ipc::commands::dock_set_menu,
             ipc::commands::dock_add,
             ipc::commands::dock_move,
+            ipc::commands::list_installed_apps,
+            ipc::commands::app_icons,
+            ipc::commands::dock_open_picker,
+            ipc::commands::dock_close_picker,
             ipc::commands::quit,
         ])
         .build(tauri::generate_context!())

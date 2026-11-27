@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Widget and settings windows: minimal window/event permissions only.",
-  "windows": ["widget-*", "settings", "dock"],
+  "windows": ["widget-*", "settings", "dock", "dock-picker"],
   "permissions": [
     "core:event:default",
     "core:window:allow-start-dragging",

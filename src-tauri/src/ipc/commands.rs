@@ -365,3 +365,28 @@ pub fn dock_move(
     let dark = state.theme.read().unwrap_or_else(|e| e.into_inner()).dark;
     Ok(crate::dock::snapshot(&dock, dark))
 }
+/// Installed applications (start-menu and desktop shortcuts) for the picker.
+///
+/// Async so the scan and icon extraction stay off the main thread.
+#[tauri::command]
+pub async fn list_installed_apps() -> Vec<crate::dock::InstalledApp> {
+    crate::dock::installed_apps()
+}
+
+/// Icons for one batch of paths; the picker calls this repeatedly.
+#[tauri::command]
+pub async fn app_icons(paths: Vec<String>) -> Vec<Option<String>> {
+    crate::dock::app_icons(&paths)
+}
+
+/// Async on purpose: creating a window from the main thread deadlocks, because
+/// the builder dispatches the work back to the main thread and then waits.
+#[tauri::command]
+pub async fn dock_open_picker(app: AppHandle) -> Result<(), String> {
+    crate::dock::ensure_picker(&app).map_err(|err| format!("{err:#}"))
+}
+
+#[tauri::command]
+pub fn dock_close_picker(app: AppHandle) {
+    crate::dock::close_picker(&app);
+}

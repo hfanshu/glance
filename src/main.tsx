@@ -1,6 +1,7 @@
 import ReactDOM from "react-dom/client";
 
 import "./styles/index.css";
+import { AppPicker } from "./dock/AppPicker";
 import { DockRoot } from "./dock/DockRoot";
 import { WidgetRoot } from "./shell/WidgetRoot";
 
@@ -14,6 +15,12 @@ if (container) {
   // StrictMode is intentionally off: double-invoked effects would start two
   // intervals and two IPC subscriptions per window (docs/02 §2).
   ReactDOM.createRoot(container).render(
-    kind === "dock" ? <DockRoot /> : <WidgetRoot kind={kind} id={id} />,
+    kind === "dock" ? (
+      <DockRoot />
+    ) : kind === "picker" ? (
+      <AppPicker />
+    ) : (
+      <WidgetRoot kind={kind} id={id} />
+    ),
   );
 }
