@@ -947,13 +947,36 @@ body {
 }
 /* ---------- picker: icon grid (Launchpad-style) ---------- */
 
-.picker-grid {
+.picker-sections {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px;
+  padding: 2px 8px 8px;
+}
+
+.picker-section + .picker-section {
+  margin-top: 2px;
+}
+
+.picker-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 6px 2px;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--fg-dim);
+}
+
+.picker-section-count {
+  font-size: 9.5px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
   align-content: start;
 }

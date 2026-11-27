@@ -14,6 +14,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::app::AppState;
 use crate::config::schema::DockConfig;
+
+mod categories;
+use categories::{categorize, is_noise};
 use crate::platform::win::{apps, icons, monitor, shell};
 
 /// Icon box in logical pixels at rest. The window reserves enough height for the
@@ -413,6 +416,8 @@ pub fn close_app(id: &str) -> Result<()> {
 pub struct InstalledApp {
     pub name: String,
     pub path: String,
+    /// Coarse bucket shown as a section header in the picker.
+    pub category: String,
 }
 
 /// Icons for a batch of paths. The picker asks for them in chunks so the list
@@ -517,9 +522,15 @@ pub fn installed_apps() -> Vec<InstalledApp> {
             {
                 return None;
             }
+            let display = path.to_string_lossy().to_string();
+            if is_noise(&stem, &display) {
+                return None;
+            }
+            let category = categorize(&stem, &display).to_string();
             Some(InstalledApp {
                 name: stem,
-                path: path.to_string_lossy().to_string(),
+                path: display,
+                category,
             })
         })
         .collect();
@@ -558,8 +569,8 @@ pub fn ensure_picker(app: &AppHandle, mode: &str) -> Result<()> {
         return Ok(());
     }
 
-    let width = 480.0;
-    let height = 600.0;
+    let width = 860.0;
+    let height = 640.0;
     let window = WebviewWindowBuilder::new(
         app,
         PICKER_LABEL,

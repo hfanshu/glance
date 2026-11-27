@@ -7,7 +7,22 @@ import { Pin, Search } from "lucide-react";
 interface InstalledApp {
   name: string;
   path: string;
+  category: string;
 }
+
+/// Section order; mirrors `CATEGORY_ORDER` in `dock/mod.rs`.
+const CATEGORY_ORDER = [
+  "开发工具",
+  "办公文档",
+  "设计",
+  "媒体影音",
+  "沟通社交",
+  "浏览器",
+  "游戏",
+  "系统工具",
+  "云存储",
+  "其他",
+];
 
 /// Two jobs share one panel:
 /// - `add` (from the "+" button): pin the chosen app to the dock.
@@ -99,6 +114,21 @@ export function AppPicker() {
     return all.filter((app) => app.name.toLowerCase().includes(needle));
   }, [apps, query]);
 
+  // Sections keep a fixed order so the layout does not shuffle between openings.
+  const groups = useMemo(() => {
+    const buckets = new Map<string, InstalledApp[]>();
+    for (const app of filtered) {
+      const key = app.category || "其他";
+      const bucket = buckets.get(key);
+      if (bucket) bucket.push(app);
+      else buckets.set(key, [app]);
+    }
+    return CATEGORY_ORDER.filter((category) => buckets.has(category)).map((category) => ({
+      category,
+      apps: buckets.get(category) ?? [],
+    }));
+  }, [filtered]);
+
   const choose = async (app: InstalledApp) => {
     setBusyPath(app.path);
     try {
@@ -129,7 +159,7 @@ export function AppPicker() {
         title: "选择程序",
         filters: [{ name: "程序与快捷方式", extensions: ["exe", "lnk", "bat", "cmd", "url"] }],
       });
-      if (typeof selected === "string") await choose({ name: selected, path: selected });
+      if (typeof selected === "string") await choose({ name: selected, path: selected, category: "其他" });
     } catch (err) {
       console.warn("file dialog failed", err);
     }
@@ -152,49 +182,59 @@ export function AppPicker() {
         </button>
       </div>
 
-      <div className="picker-grid">
+      <div className="picker-sections">
         {apps === null ? (
           <div className="picker-empty">正在扫描已安装的应用…</div>
         ) : filtered.length === 0 ? (
           <div className="picker-empty">没有匹配的应用</div>
         ) : (
-          filtered.map((app) => (
-            <div className="picker-cell-wrap" key={`${app.name}|${app.path}`}>
-              <button
-                type="button"
-                className="picker-cell"
-                data-busy={busyPath === app.path}
-                title={app.path}
-                onClick={() => void choose(app)}
-              >
-                <span className="picker-cell-icon">
-                  {icons[app.path] ? (
-                    <img src={icons[app.path] ?? ""} alt="" draggable={false} />
-                  ) : (
-                    <span className="picker-icon-fallback">{app.name.slice(0, 1)}</span>
-                  )}
-                </span>
-                <span className="picker-cell-name">{app.name}</span>
-              </button>
-              {mode === "launch" ? (
-                <button
-                  type="button"
-                  className="picker-cell-pin"
-                  title="固定到 Dock"
-                  aria-label="固定到 Dock"
-                  data-done={pinned === app.path}
-                  onClick={() => void pin(app)}
-                >
-                  <Pin size={10} strokeWidth={2.4} />
-                </button>
-              ) : null}
-            </div>
+          groups.map((group) => (
+            <section className="picker-section" key={group.category}>
+              <div className="picker-section-head">
+                <span>{group.category}</span>
+                <span className="picker-section-count">{group.apps.length}</span>
+              </div>
+              <div className="picker-grid">
+                {group.apps.map((app) => (
+                  <div className="picker-cell-wrap" key={`${app.name}|${app.path}`}>
+                    <button
+                      type="button"
+                      className="picker-cell"
+                      data-busy={busyPath === app.path}
+                      title={app.path}
+                      onClick={() => void choose(app)}
+                    >
+                      <span className="picker-cell-icon">
+                        {icons[app.path] ? (
+                          <img src={icons[app.path] ?? ""} alt="" draggable={false} />
+                        ) : (
+                          <span className="picker-icon-fallback">{app.name.slice(0, 1)}</span>
+                        )}
+                      </span>
+                      <span className="picker-cell-name">{app.name}</span>
+                    </button>
+                    {mode === "launch" ? (
+                      <button
+                        type="button"
+                        className="picker-cell-pin"
+                        title="固定到 Dock"
+                        aria-label="固定到 Dock"
+                        data-done={pinned === app.path}
+                        onClick={() => void pin(app)}
+                      >
+                        <Pin size={10} strokeWidth={2.4} />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </section>
           ))
         )}
       </div>
 
       <div className="picker-foot">
-        {filtered.length} 个应用 ·{" "}
+        {filtered.length} 个应用 · {groups.length} 组 ·{" "}
         {mode === "launch" ? "点一下启动 · 📌 固定到 Dock · Esc 关闭" : "点一下加入 Dock · Esc 关闭"}
       </div>
     </div>
