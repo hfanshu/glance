@@ -12,6 +12,12 @@ interface InstalledApp {
 
 /// Section order; mirrors `CATEGORY_ORDER` in `dock/mod.rs`.
 const CATEGORY_ORDER = [
+  "AI 工具",
+  "编辑器 / IDE",
+  "终端 / Shell",
+  "数据库",
+  "接口调试",
+  "容器 / 虚拟化",
   "开发工具",
   "办公文档",
   "设计",

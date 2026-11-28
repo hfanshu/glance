@@ -5,7 +5,13 @@
 //! shows the sections in; `CATEGORY_ORDER` must stay in sync with the front-end.
 
 /// Section order as rendered by `AppPicker.tsx`.
-pub const CATEGORY_ORDER: [&str; 11] = [
+pub const CATEGORY_ORDER: [&str; 17] = [
+    "AI 工具",
+    "编辑器 / IDE",
+    "终端 / Shell",
+    "数据库",
+    "接口调试",
+    "容器 / 虚拟化",
     "开发工具",
     "办公文档",
     "设计",
@@ -50,18 +56,57 @@ const NOISE: &[&str] = &[
 /// localized name ("网易云音乐") and the install folder ("Netease") hit.
 const CATEGORY_KEYWORDS: &[(&str, &[&str])] = &[
     (
+        "AI 工具",
+        &[
+            "ollama", "deepseek", "opencode", "openchamber", "chamber", "reasonix", "qoder",
+            "trae", "codebuddy", "orca", "lithe", "determinflow", "hermes", "ego",
+            "千问", "workbuddy", "copilot", "agent", "智能体",
+        ],
+    ),
+    (
+        "数据库",
+        &[
+            "navicat", "dbeaver", "dbx", "redis", "heidisql", "tableplus", "datagrip",
+            "数据库", "sql",
+        ],
+    ),
+    (
+        "容器 / 虚拟化",
+        &[
+            "docker", "vmware", "virtualbox", "rancher", "vctl", "podman", "starwind",
+            "虚拟机", "容器",
+        ],
+    ),
+    (
+        "接口调试",
+        &[
+            "postman", "apifox", "burp", "insomnia", "charles", "fiddler", "wireshark",
+            "抓包", "接口",
+        ],
+    ),
+    // Shells come before IDEs: "Developer Command Prompt for VS 2022" lives in the
+    // Visual Studio folder, and it is a shell first.
+    (
+        "终端 / Shell",
+        &[
+            "command prompt", "powershell", "terminal", "xterminal", "novaterm", "cmder",
+            "wsl", "git bash", "git cmd", "tabby", "命令行", "命令提示符", "终端",
+        ],
+    ),
+    (
+        "编辑器 / IDE",
+        &[
+            "visual studio", "jetbrains", "intellij", "pycharm", "webstorm", "clion",
+            "goland", "android studio", "vs code", "vscode", "sublime", "notepad++", "zed",
+            "hbuilder", "unity", "unreal", "xampp", "cursor", "微信开发者", "开发者",
+        ],
+    ),
+    (
         "开发工具",
         &[
-            "visual studio", "jetbrains", "intellij", "pycharm", "webstorm", "clion", "goland",
-            "datagrip", "android studio", "codebuddy", "vs code", "vscode", "sublime",
-            "notepad++", "git bash", "git cmd", "git gui", "sourcetree", "python", "node.js",
-            "nodejs", "nvm", "npm", "cmake", "docker", "ollama", "deepseek", "opencode",
-            "openidea", "zcode", "xterminal", "novaterm", "hermes", "lithe", "determinflow",
-            "apkstart", "burp", "postman", "apifox", "navicat", "dbeaver", "dbx", "redis",
-            "idle", "wsl", "unity", "unreal", "xampp", "hbuilder", "cursor", "terminal",
-            "cmder", "command prompt", "powershell", "vmware", "virtualbox",
-            "rancher", "vctl", "qoder", "trae", "zed", "chamber", "reasonix", "orca",
-            "windows software development", "开发者", "命令行", "命令提示符", "终端", "数据库",
+            "git gui", "sourcetree", "github desktop", "tortoisegit", "fork", "node.js",
+            "nodejs", "nvm", "npm", "python", "idle", "cmake", "apkstart", "openidea",
+            "zcode", "sdk", "开发",
         ],
     ),
     (
