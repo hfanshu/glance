@@ -365,13 +365,25 @@ pub fn activate(dock: &DockConfig, id: &str) -> Result<()> {
         .filter(|window| window.path.eq_ignore_ascii_case(&target))
         .collect();
 
-    if let Some(window) = owned
-        .iter()
-        .find(|window| !window.minimized)
-        .or_else(|| owned.first())
-    {
-        apps::activate(window.hwnd);
-        return Ok(());
+    if !owned.is_empty() {
+        // Taskbar behaviour: a click while the app is already in front minimises
+        // it, so the same icon toggles between "show" and "put away".
+        let handles: Vec<isize> = owned.iter().map(|window| window.hwnd).collect();
+        if apps::is_foreground_of(&handles) {
+            for hwnd in handles {
+                apps::minimize(hwnd);
+            }
+            return Ok(());
+        }
+
+        if let Some(window) = owned
+            .iter()
+            .find(|window| !window.minimized)
+            .or_else(|| owned.first())
+        {
+            apps::activate(window.hwnd);
+            return Ok(());
+        }
     }
 
     // Tray-minimised apps (WeChat, QQ, ...) have no top-level window, so the only

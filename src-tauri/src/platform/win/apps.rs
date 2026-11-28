@@ -19,9 +19,11 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumThreadWindows, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect,
+    BringWindowToTop, EnumThreadWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW,
+    GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    PostMessageW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+    PostMessageW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNORMAL,
     WM_CLOSE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
@@ -375,5 +377,33 @@ pub fn restore_hidden_window(hwnd: isize) -> bool {
         let _ = ShowWindow(window, SW_RESTORE);
         activate(hwnd);
         IsWindowVisible(window).as_bool()
+    }
+}
+/// Is the foreground window owned by the same process as any of these windows?
+///
+/// Compared by process id rather than handle because the focused window is often a
+/// child (the WebView or a dialog), not the top-level one we track.
+pub fn is_foreground_of(hwnds: &[isize]) -> bool {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.0.is_null() {
+            return false;
+        }
+        let mut foreground_pid = 0u32;
+        if GetWindowThreadProcessId(foreground, Some(&mut foreground_pid)) == 0 || foreground_pid == 0 {
+            return false;
+        }
+        hwnds.iter().any(|hwnd| {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(HWND(*hwnd as *mut core::ffi::c_void), Some(&mut pid));
+            pid != 0 && pid == foreground_pid
+        })
+    }
+}
+
+/// Minimises a window (the second click on a dock icon).
+pub fn minimize(hwnd: isize) {
+    unsafe {
+        let _ = ShowWindow(HWND(hwnd as *mut core::ffi::c_void), SW_MINIMIZE);
     }
 }
