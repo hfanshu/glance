@@ -1,11 +1,12 @@
 //! Desktop-shell behaviour: pinning to the bottom of the z-order, suppressing
 //! activation, click-through toggling, and the probes used to verify all three.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 
 use anyhow::{anyhow, Result};
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, HTTRANSPARENT, WM_NCHITTEST,
@@ -273,6 +274,8 @@ static HIT_LEFT: AtomicI32 = AtomicI32::new(0);
 static HIT_TOP: AtomicI32 = AtomicI32::new(0);
 static HIT_RIGHT: AtomicI32 = AtomicI32::new(i32::MAX);
 static HIT_BOTTOM: AtomicI32 = AtomicI32::new(i32::MAX);
+/// The dock window, kept for region updates.
+static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
 /// False while the dock's context menu is open, so its buttons receive clicks.
 static PASSTHROUGH: AtomicBool = AtomicBool::new(true);
 
@@ -312,6 +315,7 @@ unsafe extern "system" fn dock_hit_test(
 /// window keeps a fixed size and only hit-testing changes.
 pub fn install_passthrough_region(window: &WebviewWindow, hit_height: i32) -> Result<()> {
     let hwnd = hwnd_of(window)?;
+    DOCK_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     // Until the front end reports the measured bar, the whole bottom band is hot.
     let _ = hit_height;
     HIT_TOP.store(0, Ordering::Relaxed);
@@ -330,9 +334,54 @@ pub fn set_hit_area(left: i32, top: i32, right: i32, bottom: i32) {
     HIT_TOP.store(top.max(0), Ordering::Relaxed);
     HIT_RIGHT.store(right.max(left + 1), Ordering::Relaxed);
     HIT_BOTTOM.store(bottom.max(top + 1), Ordering::Relaxed);
+    apply_region();
+}
+
+/// Clips the window to the shelf.
+///
+/// `HTTRANSPARENT` from WM_NCHITTEST only falls through to windows owned by the
+/// same thread, so it never let clicks reach other applications. A window region
+/// removes the empty pixels from the window altogether, which the compositor
+/// honours for every process.
+fn apply_region() {
+    let hwnd = HWND(DOCK_HWND.load(Ordering::Relaxed) as *mut core::ffi::c_void);
+    if hwnd.0.is_null() {
+        return;
+    }
+
+    // A popup is open: the whole reserved area must receive clicks.
+    if !PASSTHROUGH.load(Ordering::Relaxed) {
+        unsafe {
+            let _ = SetWindowRgn(hwnd, None, true);
+        }
+        return;
+    }
+
+    let left = HIT_LEFT.load(Ordering::Relaxed);
+    let top = HIT_TOP.load(Ordering::Relaxed);
+    let right = HIT_RIGHT.load(Ordering::Relaxed);
+    let bottom = HIT_BOTTOM.load(Ordering::Relaxed);
+    if right == i32::MAX || bottom == i32::MAX {
+        unsafe {
+            let _ = SetWindowRgn(hwnd, None, true);
+        }
+        return;
+    }
+
+    unsafe {
+        let region = CreateRectRgn(left, top, right, bottom);
+        if region.is_invalid() {
+            return;
+        }
+        // The system owns the region once it is installed.
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        }
+    }
 }
 
 /// Disables the transparent region while a popup lives inside it.
 pub fn set_passthrough(enabled: bool) {
     PASSTHROUGH.store(enabled, Ordering::Relaxed);
+    apply_region();
 }
