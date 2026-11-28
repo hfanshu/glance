@@ -266,6 +266,11 @@ pub fn facts(hwnd: HWND) -> WindowFacts {
 /// Height (from the window bottom) that stays interactive. Everything above it
 /// is transparent dead space and must let clicks through to whatever is behind.
 static HIT_HEIGHT: AtomicI32 = AtomicI32::new(0);
+/// Horizontal extent of the shelf, in client pixels. Everything left or right of
+/// it is click-through, so the empty margins around a small dock do not swallow
+/// clicks meant for the window behind.
+static HIT_LEFT: AtomicI32 = AtomicI32::new(0);
+static HIT_RIGHT: AtomicI32 = AtomicI32::new(i32::MAX);
 /// False while the dock's context menu is open, so its buttons receive clicks.
 static PASSTHROUGH: AtomicBool = AtomicBool::new(true);
 
@@ -283,8 +288,12 @@ unsafe extern "system" fn dock_hit_test(
         let mut rect = RECT::default();
         if GetWindowRect(hwnd, &mut rect).is_ok() {
             let local_y = y - rect.top;
+            let local_x = x - rect.left;
             let height = rect.bottom - rect.top;
-            if local_y < height - HIT_HEIGHT.load(Ordering::Relaxed) {
+            let above_shelf = local_y < height - HIT_HEIGHT.load(Ordering::Relaxed);
+            let beside_shelf = local_x < HIT_LEFT.load(Ordering::Relaxed)
+                || local_x >= HIT_RIGHT.load(Ordering::Relaxed);
+            if above_shelf || beside_shelf {
                 return LRESULT(HTTRANSPARENT as isize);
             }
         }
@@ -306,6 +315,14 @@ pub fn install_passthrough_region(window: &WebviewWindow, hit_height: i32) -> Re
         SetWindowSubclass(hwnd, Some(dock_hit_test), 0x6C64, 0).ok()?;
     }
     Ok(())
+}
+
+/// Narrows the interactive band to the shelf itself. Called by the front end with
+/// the measured bar rectangle, because only it knows how wide the icons are after
+/// magnification.
+pub fn set_hit_area(left: i32, right: i32) {
+    HIT_LEFT.store(left.max(0), Ordering::Relaxed);
+    HIT_RIGHT.store(right.max(left + 1), Ordering::Relaxed);
 }
 
 /// Disables the transparent region while a popup lives inside it.

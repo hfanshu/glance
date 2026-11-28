@@ -72,6 +72,7 @@ pub fn run() {
             ipc::commands::dock_close_picker,
             ipc::commands::get_picker_mode,
             ipc::commands::launch_path,
+            ipc::commands::dock_set_hit_area,
             ipc::commands::detect_location,
             ipc::commands::get_autostart,
             ipc::commands::set_autostart,
