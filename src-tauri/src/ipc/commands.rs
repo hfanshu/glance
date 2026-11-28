@@ -447,6 +447,6 @@ pub fn set_autostart(
 /// Narrows the dock's interactive band to the shelf the front end measured, so the
 /// empty margins on either side stop swallowing clicks.
 #[tauri::command]
-pub fn dock_set_hit_area(app: AppHandle, left: i32, right: i32) {
-    crate::dock::set_hit_area(&app, left, right);
+pub fn dock_set_hit_area(app: AppHandle, left: i32, top: i32, right: i32, bottom: i32) {
+    crate::dock::set_hit_area(&app, left, top, right, bottom);
 }

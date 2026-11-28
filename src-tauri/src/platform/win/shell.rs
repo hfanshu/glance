@@ -265,12 +265,14 @@ pub fn facts(hwnd: HWND) -> WindowFacts {
 
 /// Height (from the window bottom) that stays interactive. Everything above it
 /// is transparent dead space and must let clicks through to whatever is behind.
-static HIT_HEIGHT: AtomicI32 = AtomicI32::new(0);
-/// Horizontal extent of the shelf, in client pixels. Everything left or right of
-/// it is click-through, so the empty margins around a small dock do not swallow
-/// clicks meant for the window behind.
+/// The shelf's rectangle in client pixels. Everything outside it is click-through:
+/// the window is deliberately bigger than the bar (room for magnification and for
+/// the context menu), so the empty parts must not swallow clicks aimed at the
+/// window behind.
 static HIT_LEFT: AtomicI32 = AtomicI32::new(0);
+static HIT_TOP: AtomicI32 = AtomicI32::new(0);
 static HIT_RIGHT: AtomicI32 = AtomicI32::new(i32::MAX);
+static HIT_BOTTOM: AtomicI32 = AtomicI32::new(i32::MAX);
 /// False while the dock's context menu is open, so its buttons receive clicks.
 static PASSTHROUGH: AtomicBool = AtomicBool::new(true);
 
@@ -287,13 +289,13 @@ unsafe extern "system" fn dock_hit_test(
         let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
         let mut rect = RECT::default();
         if GetWindowRect(hwnd, &mut rect).is_ok() {
-            let local_y = y - rect.top;
             let local_x = x - rect.left;
-            let height = rect.bottom - rect.top;
-            let above_shelf = local_y < height - HIT_HEIGHT.load(Ordering::Relaxed);
-            let beside_shelf = local_x < HIT_LEFT.load(Ordering::Relaxed)
-                || local_x >= HIT_RIGHT.load(Ordering::Relaxed);
-            if above_shelf || beside_shelf {
+            let local_y = y - rect.top;
+            let outside = local_x < HIT_LEFT.load(Ordering::Relaxed)
+                || local_x >= HIT_RIGHT.load(Ordering::Relaxed)
+                || local_y < HIT_TOP.load(Ordering::Relaxed)
+                || local_y >= HIT_BOTTOM.load(Ordering::Relaxed);
+            if outside {
                 return LRESULT(HTTRANSPARENT as isize);
             }
         }
@@ -310,7 +312,10 @@ unsafe extern "system" fn dock_hit_test(
 /// window keeps a fixed size and only hit-testing changes.
 pub fn install_passthrough_region(window: &WebviewWindow, hit_height: i32) -> Result<()> {
     let hwnd = hwnd_of(window)?;
-    HIT_HEIGHT.store(hit_height, Ordering::Relaxed);
+    // Until the front end reports the measured bar, the whole bottom band is hot.
+    let _ = hit_height;
+    HIT_TOP.store(0, Ordering::Relaxed);
+    HIT_BOTTOM.store(i32::MAX, Ordering::Relaxed);
     unsafe {
         SetWindowSubclass(hwnd, Some(dock_hit_test), 0x6C64, 0).ok()?;
     }
@@ -318,11 +323,13 @@ pub fn install_passthrough_region(window: &WebviewWindow, hit_height: i32) -> Re
 }
 
 /// Narrows the interactive band to the shelf itself. Called by the front end with
-/// the measured bar rectangle, because only it knows how wide the icons are after
+/// the measured bar rectangle, because only it knows how big the bar is after
 /// magnification.
-pub fn set_hit_area(left: i32, right: i32) {
+pub fn set_hit_area(left: i32, top: i32, right: i32, bottom: i32) {
     HIT_LEFT.store(left.max(0), Ordering::Relaxed);
+    HIT_TOP.store(top.max(0), Ordering::Relaxed);
     HIT_RIGHT.store(right.max(left + 1), Ordering::Relaxed);
+    HIT_BOTTOM.store(bottom.max(top + 1), Ordering::Relaxed);
 }
 
 /// Disables the transparent region while a popup lives inside it.

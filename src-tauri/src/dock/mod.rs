@@ -643,13 +643,17 @@ pub fn close_picker(app: &AppHandle) {
         let _ = window.hide();
     }
 }
-/// Applies the measured shelf rectangle to the hit test (client pixels).
-pub fn set_hit_area(app: &AppHandle, left: i32, right: i32) {
+/// Applies the measured shelf rectangle to the hit test (logical client pixels).
+pub fn set_hit_area(app: &AppHandle, left: i32, top: i32, right: i32, bottom: i32) {
     let scale = app
         .get_webview_window("dock")
         .and_then(|window| window.scale_factor().ok())
         .unwrap_or(1.0);
-    let scaled_left = (left as f64 * scale).round() as i32;
-    let scaled_right = (right as f64 * scale).round() as i32;
-    shell::set_hit_area(scaled_left, scaled_right);
+    let scale_of = |value: i32| (value as f64 * scale).round() as i32;
+    shell::set_hit_area(
+        scale_of(left),
+        scale_of(top),
+        scale_of(right),
+        scale_of(bottom),
+    );
 }

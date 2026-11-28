@@ -225,21 +225,18 @@ export function DockRoot() {
   // or the empty margins swallow clicks aimed at the window behind.
   useEffect(() => {
     const sync = () => {
-      const nodes = document.querySelectorAll<HTMLElement>(".dock-item, .dock-add, .dock-folder");
-      if (nodes.length === 0) return;
-      let left = Number.POSITIVE_INFINITY;
-      let right = Number.NEGATIVE_INFINITY;
-      nodes.forEach((node) => {
-        const rect = node.getBoundingClientRect();
-        left = Math.min(left, rect.left);
-        right = Math.max(right, rect.right);
-      });
-      if (!Number.isFinite(left) || !Number.isFinite(right)) return;
-      // A small margin keeps the very edges responsive while the bar animates.
-      const pad = 10;
+      const bar = document.querySelector<HTMLElement>(".dock-bar");
+      if (!bar) return;
+      const rect = bar.getBoundingClientRect();
+      // Horizontal padding covers the animated width, the top one covers icons
+      // rising above the shelf while magnified.
+      const padX = 10;
+      const padTop = 12;
       void invoke("dock_set_hit_area", {
-        left: Math.max(0, Math.floor(left - pad)),
-        right: Math.min(window.innerWidth, Math.ceil(right + pad)),
+        left: Math.max(0, Math.floor(rect.left - padX)),
+        top: Math.max(0, Math.floor(rect.top - padTop)),
+        right: Math.min(window.innerWidth, Math.ceil(rect.right + padX)),
+        bottom: Math.min(window.innerHeight, Math.ceil(rect.bottom)),
       }).catch((err: unknown) => console.warn("dock_set_hit_area failed", err));
     };
 
