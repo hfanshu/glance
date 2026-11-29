@@ -9,6 +9,7 @@ pub mod icons;
 pub mod monitor;
 pub mod system;
 pub mod tsf;
+pub mod wifi;
 pub mod registry;
 pub mod shell;
 pub mod theme;

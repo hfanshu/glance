@@ -1170,3 +1170,146 @@ body {
   white-space: nowrap;
   pointer-events: none;
 }
+/* ---------- dock: network panel ---------- */
+
+.net-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--menu-bg);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.net-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 6px;
+}
+
+.net-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.net-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+
+.net-icon-button:hover {
+  background: var(--hairline);
+  color: var(--fg);
+}
+
+.net-current {
+  padding: 0 4px 8px;
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.net-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.net-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.net-row:hover {
+  background: var(--hairline);
+}
+
+.net-row[data-busy="true"] {
+  opacity: 0.5;
+}
+
+.net-signal {
+  display: flex;
+  align-items: flex-end;
+  color: var(--fg-dim);
+}
+
+.net-row[data-connected="true"] .net-signal {
+  color: var(--accent);
+}
+
+.net-ssid {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.net-lock {
+  color: var(--fg-faint);
+}
+
+.net-badge {
+  font-size: 9px;
+  color: var(--accent);
+}
+
+.net-empty {
+  padding: 14px 8px;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--fg-faint);
+}
+
+.net-error {
+  padding: 6px 4px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--danger, #d9534f);
+}
+
+.net-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 7px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--fg-dim);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.net-more:hover {
+  color: var(--fg);
+}

@@ -764,3 +764,87 @@ pub fn watch_work_area(app: AppHandle) {
         }
     });
 }
+pub const NETWORK_LABEL: &str = "dock-network";
+
+/// Shows the network panel above the dock icon at `anchor_x` (logical client
+/// coordinates of the dock window). The Windows flyout itself cannot be anchored,
+/// so this is our own window.
+pub fn toggle_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
+    // Clicking the icon again closes the panel.
+    if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+            return Ok(());
+        }
+    }
+    ensure_network_panel(app, anchor_x)
+}
+
+pub fn ensure_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
+    let width = 300.0;
+    let height = 360.0;
+
+    if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
+        place_network_panel(app, &window, anchor_x, width, height);
+        window.show()?;
+        window.set_focus()?;
+        return Ok(());
+    }
+
+    let window = WebviewWindowBuilder::new(
+        app,
+        NETWORK_LABEL,
+        WebviewUrl::App("index.html?kind=network".into()),
+    )
+    .title("网络")
+    .inner_size(width, height)
+    .decorations(false)
+    .transparent(true)
+    .shadow(true)
+    .resizable(false)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .focused(true)
+    .visible(false)
+    .build()?;
+
+    place_network_panel(app, &window, anchor_x, width, height);
+    window.show()?;
+    window.set_focus()?;
+    Ok(())
+}
+
+fn place_network_panel(
+    _app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    anchor_x: i32,
+    width: f64,
+    height: f64,
+) {
+    let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
+        return;
+    };
+    let (work_w, work_h) = primary.work_size_logical();
+    let scale = primary.scale;
+    // Dock window bottom, then lift by the bar height and a small gap.
+    let dock_bottom =
+        primary.work_top + (((work_h - BOTTOM_GAP) as f64).max(0.0) * scale) as i32;
+    let bar_height = (ICON_BOX + BAR_PAD + 16) as f64 * scale;
+    let y = dock_bottom - bar_height as i32 - (height * scale) as i32;
+
+    let centered = anchor_x as f64 - width / 2.0;
+    let clamped = centered.max(8.0).min((work_w as f64 - width - 8.0).max(8.0));
+    let x = primary.work_left + (clamped * scale) as i32;
+
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    let _ = window.set_size(tauri::PhysicalSize::new(
+        (width * scale) as u32,
+        (height * scale) as u32,
+    ));
+}
+
+pub fn close_network_panel(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
+        let _ = window.hide();
+    }
+}

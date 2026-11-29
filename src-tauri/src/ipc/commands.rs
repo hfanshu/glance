@@ -495,3 +495,25 @@ pub fn switch_input_method() -> bool {
 pub fn open_network_flyout() -> bool {
     crate::platform::win::system::open_network_flyout()
 }
+/// Opens the dock's own network panel above the icon at `x` (client coordinates).
+#[tauri::command]
+pub async fn dock_open_network(app: AppHandle, x: i32) -> Result<(), String> {
+    crate::dock::toggle_network_panel(&app, x).map_err(|err| format!("{err:#}"))
+}
+
+#[tauri::command]
+pub fn dock_close_network(app: AppHandle) {
+    crate::dock::close_network_panel(&app);
+}
+
+/// Wi-Fi networks visible to the adapter right now.
+#[tauri::command]
+pub fn network_scan() -> crate::platform::win::wifi::NetworkState {
+    crate::platform::win::wifi::scan()
+}
+
+/// Connects to a saved Wi-Fi profile.
+#[tauri::command]
+pub fn network_connect(ssid: String) -> Result<(), String> {
+    crate::platform::win::wifi::connect(&ssid)
+}

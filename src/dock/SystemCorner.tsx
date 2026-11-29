@@ -79,11 +79,12 @@ export function SystemCorner() {
     }
   };
 
-  const openNetwork = async () => {
+  const openNetwork = async (event: React.MouseEvent<HTMLButtonElement>) => {
     try {
-      await invoke("open_network_flyout");
+      const rect = event.currentTarget.getBoundingClientRect();
+      await invoke("dock_open_network", { x: Math.round(rect.left + rect.width / 2) });
     } catch (err) {
-      console.warn("open_network_flyout failed", err);
+      console.warn("dock_open_network failed", err);
     }
   };
 
@@ -128,7 +129,7 @@ export function SystemCorner() {
         type="button"
         className="dock-system-net"
         title={`${networkLabel(status?.network)}（点击打开网络面板）`}
-        onClick={() => void openNetwork()}
+        onClick={(event) => void openNetwork(event)}
       >
         {networkIcon(status?.network)}
       </button>

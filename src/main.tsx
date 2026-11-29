@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./styles/index.css";
 import { AppPicker } from "./dock/AppPicker";
 import { DockRoot } from "./dock/DockRoot";
+import { NetworkPanel } from "./dock/NetworkPanel";
 import { WidgetRoot } from "./shell/WidgetRoot";
 
 // Every window loads the same bundle; the query string selects the surface.
@@ -19,6 +20,8 @@ if (container) {
       <DockRoot />
     ) : kind === "picker" ? (
       <AppPicker />
+    ) : kind === "network" ? (
+      <NetworkPanel />
     ) : (
       <WidgetRoot kind={kind} id={id} />
     ),
