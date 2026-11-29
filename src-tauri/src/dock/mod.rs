@@ -693,3 +693,23 @@ pub fn set_hit_area(app: &AppHandle, left: i32, top: i32, right: i32, bottom: i3
         scale_of(bottom),
     );
 }
+/// Applies the magnification halo (logical client pixels) to the window region.
+pub fn set_halo(app: &AppHandle, halo: Option<Vec<i32>>) {
+    let scale = app
+        .get_webview_window("dock")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    let scaled = halo.and_then(|values| {
+        if values.len() != 4 {
+            return None;
+        }
+        let scale_of = |value: i32| (value as f64 * scale).round() as i32;
+        Some((
+            scale_of(values[0]),
+            scale_of(values[1]),
+            scale_of(values[2]),
+            scale_of(values[3]),
+        ))
+    });
+    shell::set_halo(scaled);
+}

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use anyhow::{anyhow, Result};
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
+use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, SetWindowSubclass, ABE_BOTTOM, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
     APPBARDATA, SHAppBarMessage,
@@ -279,6 +279,13 @@ static HIT_RIGHT: AtomicI32 = AtomicI32::new(i32::MAX);
 static HIT_BOTTOM: AtomicI32 = AtomicI32::new(i32::MAX);
 /// The dock window, kept for region updates.
 static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Extra rectangle above the shelf while an icon is magnified. The magnified icon
+/// grows past the bar, so the clipped window must open up over it — but only
+/// there, so the rest of the strip keeps passing clicks through.
+static HALO_LEFT: AtomicI32 = AtomicI32::new(i32::MIN);
+static HALO_TOP: AtomicI32 = AtomicI32::new(i32::MIN);
+static HALO_RIGHT: AtomicI32 = AtomicI32::new(i32::MIN);
+static HALO_BOTTOM: AtomicI32 = AtomicI32::new(i32::MIN);
 /// False while the dock's context menu is open, so its buttons receive clicks.
 static PASSTHROUGH: AtomicBool = AtomicBool::new(true);
 
@@ -301,7 +308,15 @@ unsafe extern "system" fn dock_hit_test(
                 || local_x >= HIT_RIGHT.load(Ordering::Relaxed)
                 || local_y < HIT_TOP.load(Ordering::Relaxed)
                 || local_y >= HIT_BOTTOM.load(Ordering::Relaxed);
-            if outside {
+            // The magnified icon pokes out above the shelf; that strip is ours too
+            // while the halo is open.
+            let halo_left = HALO_LEFT.load(Ordering::Relaxed);
+            let inside_halo = ::core::primitive::i32::MIN != halo_left
+                && local_x >= halo_left
+                && local_x < HALO_RIGHT.load(Ordering::Relaxed)
+                && local_y >= HALO_TOP.load(Ordering::Relaxed)
+                && local_y < HALO_BOTTOM.load(Ordering::Relaxed);
+            if outside && !inside_halo {
                 return LRESULT(HTTRANSPARENT as isize);
             }
         }
@@ -337,6 +352,25 @@ pub fn set_hit_area(left: i32, top: i32, right: i32, bottom: i32) {
     HIT_TOP.store(top.max(0), Ordering::Relaxed);
     HIT_RIGHT.store(right.max(left + 1), Ordering::Relaxed);
     HIT_BOTTOM.store(bottom.max(top + 1), Ordering::Relaxed);
+    apply_region();
+}
+
+/// Opens (or closes, with `None`) the area above the icon row while magnifying.
+pub fn set_halo(halo: Option<(i32, i32, i32, i32)>) {
+    match halo {
+        Some((left, top, right, bottom)) => {
+            HALO_LEFT.store(left, Ordering::Relaxed);
+            HALO_TOP.store(top, Ordering::Relaxed);
+            HALO_RIGHT.store(right, Ordering::Relaxed);
+            HALO_BOTTOM.store(bottom, Ordering::Relaxed);
+        }
+        None => {
+            HALO_LEFT.store(i32::MIN, Ordering::Relaxed);
+            HALO_TOP.store(i32::MIN, Ordering::Relaxed);
+            HALO_RIGHT.store(i32::MIN, Ordering::Relaxed);
+            HALO_BOTTOM.store(i32::MIN, Ordering::Relaxed);
+        }
+    }
     apply_region();
 }
 
@@ -376,6 +410,22 @@ fn apply_region() {
         if region.is_invalid() {
             return;
         }
+
+        // Union in the magnified-icon halo when one is active.
+        let halo_left = HALO_LEFT.load(Ordering::Relaxed);
+        if halo_left != i32::MIN {
+            let halo = CreateRectRgn(
+                halo_left,
+                HALO_TOP.load(Ordering::Relaxed),
+                HALO_RIGHT.load(Ordering::Relaxed),
+                HALO_BOTTOM.load(Ordering::Relaxed),
+            );
+            if !halo.is_invalid() {
+                let _ = CombineRgn(Some(region), Some(region), Some(halo), RGN_OR);
+                let _ = DeleteObject(halo.into());
+            }
+        }
+
         // The system owns the region once it is installed.
         if SetWindowRgn(hwnd, Some(region), true) == 0 {
             let _ = DeleteObject(region.into());

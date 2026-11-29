@@ -229,23 +229,46 @@ export function DockRoot() {
       const bar = document.querySelector<HTMLElement>(".dock-bar");
       if (!bar) return;
       const rect = bar.getBoundingClientRect();
-      // Horizontal padding covers the animated width, the top one covers icons
-      // rising above the shelf while magnified.
       const padX = 2;
-      const padTop = 4;
       void invoke("dock_set_hit_area", {
         left: Math.max(0, Math.floor(rect.left - padX)),
-        top: Math.max(0, Math.floor(rect.top - padTop)),
+        top: Math.max(0, Math.floor(rect.top)),
         right: Math.min(window.innerWidth, Math.ceil(rect.right + padX)),
         bottom: Math.min(window.innerHeight, Math.ceil(rect.bottom)),
       }).catch((err: unknown) => console.warn("dock_set_hit_area failed", err));
+
+      // A magnified icon grows above the shelf; the region has to open up there or
+      // the grown part of the icon is clipped away.
+      const nodes = [...document.querySelectorAll<HTMLElement>(".dock-item, .dock-add, .dock-folder")];
+      let halo: number[] | null = null;
+      if (hovered !== null && nodes.length > 0) {
+        let left = Number.POSITIVE_INFINITY;
+        let right = Number.NEGATIVE_INFINITY;
+        nodes.forEach((node) => {
+          const box = node.getBoundingClientRect();
+          left = Math.min(left, box.left);
+          right = Math.max(right, box.right);
+        });
+        const base = state?.iconSize ?? 44;
+        const factor = state?.magnification ?? 1.55;
+        const growth = Math.ceil((base * (factor - 1)) / 2) + 8;
+        halo = [
+          Math.max(0, Math.floor(left - growth)),
+          Math.max(0, Math.floor(rect.top - base * (factor - 1) - 8)),
+          Math.min(window.innerWidth, Math.ceil(right + growth)),
+          Math.ceil(rect.top + 2),
+        ];
+      }
+      void invoke("dock_set_halo", { halo }).catch((err: unknown) =>
+        console.warn("dock_set_halo failed", err),
+      );
     };
 
     sync();
     // Magnification changes the bar width over ~130ms; re-measure afterwards.
     const trailing = window.setTimeout(sync, 220);
     return () => window.clearTimeout(trailing);
-  }, [hovered, state?.items.length]);
+  }, [hovered, state?.items.length, state?.iconSize, state?.magnification]);
 
   const items = state?.items ?? [];
   const icon = state?.iconSize ?? 44;

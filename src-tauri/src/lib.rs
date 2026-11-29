@@ -73,6 +73,7 @@ pub fn run() {
             ipc::commands::get_picker_mode,
             ipc::commands::launch_path,
             ipc::commands::dock_set_hit_area,
+            ipc::commands::dock_set_halo,
             ipc::commands::system_status,
             ipc::commands::set_volume,
             ipc::commands::toggle_mute,

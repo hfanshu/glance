@@ -473,3 +473,9 @@ pub fn toggle_ime() -> crate::platform::win::system::SystemStatus {
     crate::platform::win::system::toggle_ime();
     crate::platform::win::system::status()
 }
+/// Opens the area above the icon row while an icon is magnified, so the grown icon
+/// is not clipped by the window region.
+#[tauri::command]
+pub fn dock_set_halo(app: AppHandle, halo: Option<Vec<i32>>) {
+    crate::dock::set_halo(&app, halo);
+}
