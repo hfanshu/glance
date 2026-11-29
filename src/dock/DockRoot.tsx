@@ -230,8 +230,8 @@ export function DockRoot() {
       const rect = bar.getBoundingClientRect();
       // Horizontal padding covers the animated width, the top one covers icons
       // rising above the shelf while magnified.
-      const padX = 10;
-      const padTop = 12;
+      const padX = 2;
+      const padTop = 4;
       void invoke("dock_set_hit_area", {
         left: Math.max(0, Math.floor(rect.left - padX)),
         top: Math.max(0, Math.floor(rect.top - padTop)),

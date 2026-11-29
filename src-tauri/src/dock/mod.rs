@@ -76,6 +76,13 @@ const EXTRA_SLOTS: usize = 2;
 /// intruding into the dock row.
 pub const FULL_WIDTH: i32 = 0;
 
+/// Height reserved for the dock at the bottom of the work area, in logical pixels
+/// (the shelf plus the gap above the taskbar). Registered as an app bar so that
+/// maximised windows stop above the dock instead of sliding underneath it.
+pub const APPBAR_RESERVE: i32 = 72;
+
+static RESERVED_LOGICAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 pub fn window_size(_item_count: usize, _magnification: f32) -> (i32, i32) {
     (FULL_WIDTH, BASE_HEIGHT + MENU_SPACE)
 }
@@ -236,6 +243,12 @@ pub fn ensure_window(app: &AppHandle) -> Result<()> {
     let dock = state.config.read(|cfg| cfg.dock.clone());
     if !dock.enabled {
         if let Some(window) = app.get_webview_window("dock") {
+            // Give the reserved strip back before the window goes away.
+            if let Ok(hwnd) = shell::hwnd_of(&window) {
+                if RESERVED_LOGICAL.swap(0, std::sync::atomic::Ordering::Relaxed) > 0 {
+                    shell::remove_appbar(hwnd);
+                }
+            }
             let _ = window.close();
         }
         return Ok(());
@@ -277,6 +290,26 @@ pub fn ensure_window(app: &AppHandle) -> Result<()> {
     // A dock must never take focus away from the app the user is typing in.
     shell::set_no_activate(hwnd, true)?;
     shell::set_topmost(hwnd, true)?;
+
+    // Reserve the strip so maximised windows stop above the dock instead of
+    // sliding underneath it. This is what the taskbar itself does.
+    if let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) {
+        let reserve = (APPBAR_RESERVE as f64 * primary.scale).round() as i32;
+        if shell::register_appbar(
+            hwnd,
+            primary.work_left,
+            primary.work_right,
+            primary.work_bottom,
+            reserve,
+        ) {
+            RESERVED_LOGICAL.store(APPBAR_RESERVE, std::sync::atomic::Ordering::Relaxed);
+            // Re-place the dock now that the work area shrank.
+            apply_geometry(app, &window, width, height);
+        } else {
+            tracing::warn!("dock appbar registration failed");
+        }
+    }
+
     // The reserved menu area is dead space unless a menu is open.
     if let Err(err) = shell::install_passthrough_region(&window, BASE_HEIGHT) {
         tracing::warn!("dock hit-test hook failed: {err:#}");
@@ -292,7 +325,10 @@ fn apply_geometry(app: &AppHandle, window: &tauri::WebviewWindow, width: i32, he
         tracing::warn!("no primary monitor, cannot place dock");
         return;
     };
-    let (work_w, work_h) = primary.work_size_logical();
+    let (work_w, mut work_h) = primary.work_size_logical();
+    // Once the strip is registered as an app bar the work area no longer includes
+    // it; add it back so the dock does not creep upwards on every re-layout.
+    work_h += RESERVED_LOGICAL.load(std::sync::atomic::Ordering::Relaxed);
     let scale = primary.scale;
     // `FULL_WIDTH` means "as wide as the work area": the shelf runs edge to edge.
     let width = if width == FULL_WIDTH { work_w } else { width };

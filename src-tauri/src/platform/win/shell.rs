@@ -7,7 +7,10 @@ use anyhow::{anyhow, Result};
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
-use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, SetWindowSubclass, ABE_BOTTOM, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    APPBARDATA, SHAppBarMessage,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, HTTRANSPARENT, WM_NCHITTEST,
     GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetTopWindow, IsWindowVisible,
@@ -384,4 +387,56 @@ fn apply_region() {
 pub fn set_passthrough(enabled: bool) {
     PASSTHROUGH.store(enabled, Ordering::Relaxed);
     apply_region();
+}
+/// Callback message the shell uses to talk to an appbar window.
+pub const APPBAR_CALLBACK: u32 = 0x8000 + 1;
+
+/// Reserves a strip at the bottom of the given screen rectangle as an app bar.
+///
+/// A topmost window is invisible to the window manager: maximised windows still
+/// span the full monitor and slide underneath the dock. Registering the strip as
+/// an app bar removes it from the work area, exactly like the taskbar does, so
+/// maximised windows stop above it.
+pub fn register_appbar(hwnd: HWND, left: i32, right: i32, bottom: i32, reserve: i32) -> bool {
+    if reserve <= 0 {
+        return false;
+    }
+    unsafe {
+        let mut data = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uCallbackMessage: APPBAR_CALLBACK,
+            uEdge: ABE_BOTTOM,
+            rc: RECT {
+                left,
+                top: bottom - reserve,
+                right,
+                bottom,
+            },
+            lParam: LPARAM(0),
+        };
+        SHAppBarMessage(ABM_NEW, &mut data);
+
+        // The shell may clamp the requested rectangle; set what it agreed to.
+        let mut query = APPBARDATA { ..data };
+        SHAppBarMessage(ABM_QUERYPOS, &mut query);
+        if query.rc.top < bottom - reserve {
+            query.rc.top = bottom - reserve;
+        }
+        let mut set = APPBARDATA { rc: query.rc, ..data };
+        SHAppBarMessage(ABM_SETPOS, &mut set);
+        true
+    }
+}
+
+/// Releases the reserved strip.
+pub fn remove_appbar(hwnd: HWND) {
+    unsafe {
+        let mut data = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            ..Default::default()
+        };
+        SHAppBarMessage(ABM_REMOVE, &mut data);
+    }
 }
