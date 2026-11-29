@@ -226,3 +226,24 @@ pub fn status() -> SystemStatus {
         ime: ime(),
     }
 }
+
+/// Opens the Windows notification centre (`Win+N` equivalent).
+pub fn open_action_center() -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = "ms-actioncenter:\0".encode_utf16().collect();
+    unsafe {
+        let result = ShellExecuteW(
+            None,
+            windows::core::PCWSTR(verb.as_ptr()),
+            windows::core::PCWSTR(target.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
+        // ShellExecuteW returns a value greater than 32 on success.
+        result.0 as isize > 32
+    }
+}

@@ -1143,12 +1143,13 @@ body {
 }
 
 .dock-system-time {
-  font-size: 12px;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
   color: var(--fg);
 }
 
 .dock-system-date {
-  font-size: 9px;
+  font-size: 9.5px;
   color: var(--fg-faint);
 }
 

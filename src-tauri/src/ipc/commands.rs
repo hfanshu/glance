@@ -479,3 +479,8 @@ pub fn toggle_ime() -> crate::platform::win::system::SystemStatus {
 pub fn dock_set_halo(app: AppHandle, halo: Option<Vec<i32>>) {
     crate::dock::set_halo(&app, halo);
 }
+/// Opens the Windows notification centre from the dock's bell button.
+#[tauri::command]
+pub fn open_action_center() -> bool {
+    crate::platform::win::system::open_action_center()
+}

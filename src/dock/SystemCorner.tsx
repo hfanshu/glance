@@ -68,6 +68,14 @@ export function SystemCorner() {
     }
   };
 
+  const openCenter = async () => {
+    try {
+      await invoke("open_action_center");
+    } catch (err) {
+      console.warn("open_action_center failed", err);
+    }
+  };
+
   const onMute = async () => {
     try {
       apply(await invoke<SystemStatus>("toggle_mute"));
@@ -77,8 +85,10 @@ export function SystemCorner() {
   };
 
 
-  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const date = `${now.getMonth() + 1}/${now.getDate()}`;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const weekday = ["日", "一", "二", "三", "四", "五", "六"][now.getDay()];
+  const date = `${now.getMonth() + 1}月${now.getDate()}日 周${weekday}`;
 
   return (
     <div className="dock-system">
@@ -111,6 +121,30 @@ export function SystemCorner() {
           {batteryIcon(status)}
         </span>
       ) : null}
+
+      <button
+        type="button"
+        className="dock-system-bell"
+        title="通知中心"
+        onClick={() => void openCenter()}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 1.9a3.9 3.9 0 0 0-3.9 3.9v2.4L3 10.3h10l-1.1-2.1V5.8A3.9 3.9 0 0 0 8 1.9Z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M6.3 12a1.8 1.8 0 0 0 3.4 0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
 
       <div className="dock-system-clock" title={`${date} ${time}`}>
         <span className="dock-system-time">{time}</span>

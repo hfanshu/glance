@@ -78,6 +78,7 @@ pub fn run() {
             ipc::commands::set_volume,
             ipc::commands::toggle_mute,
             ipc::commands::toggle_ime,
+            ipc::commands::open_action_center,
             ipc::commands::detect_location,
             ipc::commands::get_autostart,
             ipc::commands::set_autostart,
