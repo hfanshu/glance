@@ -222,12 +222,12 @@ body {
   align-items: flex-end;
   /* The shelf is a full-width strip: a floating capsule left the window behind
      visible on both sides, which looked like another app creeping into the dock
-     row. Icons stay centred inside it. */
+     row. Icons start at the left edge, the system corner closes the right end. */
   flex: 1 1 auto;
   width: 100%;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
-  padding: 7px 10px 9px;
+  padding: 7px 10px 9px 24px;
   border-radius: 16px 16px 0 0;
   background: var(--dock-bg);
   /* A strip, not a floating capsule: the defining edge is the top hairline, which
