@@ -83,6 +83,12 @@ pub const APPBAR_RESERVE: i32 = 72;
 
 static RESERVED_LOGICAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
+/// Work-area bottom observed right after the last placement. When the user hides
+/// or shows the Windows taskbar the work area changes underneath us, and the dock
+/// has to move with it.
+static LAST_WORK_BOTTOM: std::sync::atomic::AtomicI32 =
+    std::sync::atomic::AtomicI32::new(i32::MIN);
+
 pub fn window_size(_item_count: usize, _magnification: f32) -> (i32, i32) {
     (FULL_WIDTH, BASE_HEIGHT + MENU_SPACE)
 }
@@ -292,23 +298,9 @@ pub fn ensure_window(app: &AppHandle) -> Result<()> {
     shell::set_topmost(hwnd, true)?;
 
     // Reserve the strip so maximised windows stop above the dock instead of
-    // sliding underneath it. This is what the taskbar itself does.
-    if let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) {
-        let reserve = (APPBAR_RESERVE as f64 * primary.scale).round() as i32;
-        if shell::register_appbar(
-            hwnd,
-            primary.work_left,
-            primary.work_right,
-            primary.work_bottom,
-            reserve,
-        ) {
-            RESERVED_LOGICAL.store(APPBAR_RESERVE, std::sync::atomic::Ordering::Relaxed);
-            // Re-place the dock now that the work area shrank.
-            apply_geometry(app, &window, width, height);
-        } else {
-            tracing::warn!("dock appbar registration failed");
-        }
-    }
+    // sliding underneath it, and keep watching for taskbar show/hide.
+    sync_placement(app);
+    watch_work_area(app.clone());
 
     // The reserved menu area is dead space unless a menu is open.
     if let Err(err) = shell::install_passthrough_region(&window, BASE_HEIGHT) {
@@ -712,4 +704,63 @@ pub fn set_halo(app: &AppHandle, halo: Option<Vec<i32>>) {
         ))
     });
     shell::set_halo(scaled);
+}
+/// Re-registers the app bar against the current work area and re-places the dock.
+///
+/// Called on start-up and whenever the work area changes (taskbar shown, hidden or
+/// resized). The old reservation is released first so the measurement is the real
+/// work area rather than the one we already shrank.
+pub fn sync_placement(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+
+    let Some(window) = app.get_webview_window("dock") else {
+        return;
+    };
+    let Ok(hwnd) = shell::hwnd_of(&window) else {
+        return;
+    };
+    let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
+        return;
+    };
+
+    if RESERVED_LOGICAL.swap(0, Ordering::Relaxed) > 0 {
+        shell::remove_appbar(hwnd);
+    }
+
+    let reserve = (APPBAR_RESERVE as f64 * primary.scale).round() as i32;
+    let (width, height) = window_size(0, 1.0);
+
+    if shell::register_appbar(
+        hwnd,
+        primary.work_left,
+        primary.work_right,
+        primary.work_bottom,
+        reserve,
+    ) {
+        RESERVED_LOGICAL.store(APPBAR_RESERVE, Ordering::Relaxed);
+        LAST_WORK_BOTTOM.store(primary.work_bottom - reserve, Ordering::Relaxed);
+    } else {
+        LAST_WORK_BOTTOM.store(primary.work_bottom, Ordering::Relaxed);
+    }
+
+    apply_geometry(app, &window, width, height);
+}
+
+/// Watches the work area so a taskbar that appears or disappears moves the dock.
+pub fn watch_work_area(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
+            continue;
+        };
+        let expected = LAST_WORK_BOTTOM.load(std::sync::atomic::Ordering::Relaxed);
+        if expected != i32::MIN && primary.work_bottom != expected {
+            tracing::info!(
+                "work area changed ({} -> {}), repositioning dock",
+                expected,
+                primary.work_bottom
+            );
+            sync_placement(&app);
+        }
+    });
 }
