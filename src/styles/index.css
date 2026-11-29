@@ -1085,13 +1085,12 @@ body {
 /* ---------- dock: system corner ---------- */
 
 .dock-system {
-  position: absolute;
-  right: 18px;
-  top: 50%;
-  transform: translateY(-50%);
+  /* Sits right after the icons so the bar's centring covers the whole row
+     (icons + system corner together) instead of pinning it to the screen edge. */
   display: flex;
   align-items: center;
   gap: 12px;
+  margin-left: 14px;
   color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
   user-select: none;
