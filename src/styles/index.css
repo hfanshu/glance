@@ -1086,7 +1086,10 @@ body {
 
 .dock-system {
   /* Sits right after the icons so the bar's centring covers the whole row
-     (icons + system corner together) instead of pinning it to the screen edge. */
+     (icons + system corner together) instead of pinning it to the screen edge.
+     `align-self` overrides the bar's flex-end (which the icons need) so this
+     block sits on the bar's vertical centre line. */
+  align-self: center;
   display: flex;
   align-items: center;
   gap: 12px;
