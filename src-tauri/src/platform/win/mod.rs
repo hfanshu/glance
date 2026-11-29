@@ -7,6 +7,7 @@ pub mod fullscreen;
 pub mod geo;
 pub mod icons;
 pub mod monitor;
+pub mod system;
 pub mod registry;
 pub mod shell;
 pub mod theme;

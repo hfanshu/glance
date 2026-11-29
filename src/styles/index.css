@@ -217,6 +217,7 @@ body {
 }
 
 .dock-bar {
+  position: relative;
   display: flex;
   align-items: flex-end;
   /* The shelf is a full-width strip: a floating capsule left the window behind
@@ -1080,4 +1081,87 @@ body {
 .picker-cell-pin[data-done="true"] {
   opacity: 1;
   color: var(--accent);
+}
+/* ---------- dock: system corner ---------- */
+
+.dock-system {
+  position: absolute;
+  right: 18px;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.dock-system svg {
+  display: block;
+}
+
+.dock-system button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.dock-system button:hover {
+  background: var(--hairline);
+  color: var(--fg);
+}
+
+.dock-system-ime {
+  min-width: 18px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dock-system-net {
+  display: flex;
+  align-items: center;
+}
+
+.dock-system-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+  padding-left: 2px;
+  border-left: 1px solid var(--hairline);
+}
+
+.dock-system-time {
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.dock-system-date {
+  font-size: 9px;
+  color: var(--fg-faint);
+}
+
+.dock-system-flash {
+  position: absolute;
+  right: 0;
+  bottom: 26px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--menu-bg);
+  border: 0.5px solid var(--hairline);
+  font-size: 10px;
+  color: var(--fg);
+  white-space: nowrap;
+  pointer-events: none;
 }

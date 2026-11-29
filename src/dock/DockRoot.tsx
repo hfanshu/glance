@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { SystemCorner } from "./SystemCorner";
 
 interface DockItem {
   id: string;
@@ -352,6 +353,8 @@ export function DockRoot() {
         >
           +
         </button>
+
+        <SystemCorner />
       </div>
 
       {menu ? (

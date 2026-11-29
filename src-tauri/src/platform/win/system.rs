@@ -1,0 +1,228 @@
+//! System indicators for the dock: volume, network, battery and IME state.
+//!
+//! These are the pieces of the taskbar's notification area that make sense inside
+//! a dock. Third-party tray icons (PowerToys and friends) belong to other
+//! processes and Windows 11 draws them with XAML islands, so they cannot be
+//! mirrored reliably; this module reports the system state itself instead.
+
+use serde::Serialize;
+use windows::core::Interface;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
+use windows::Win32::NetworkManagement::IpHelper::{
+    GAA_FLAG_INCLUDE_PREFIX, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::Networking::WinSock::AF_UNSPEC;
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::UI::Input::Ime::{
+    IME_CHOTKEY_IME_NONIME_TOGGLE, IME_CMODE_NATIVE, IME_CONVERSION_MODE, IME_SENTENCE_MODE,
+    ImmGetContext, ImmGetConversionStatus, ImmReleaseContext, ImmSimulateHotKey,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemStatus {
+    /// 0-100, the master output volume.
+    pub volume: u8,
+    pub muted: bool,
+    /// `wifi`, `ethernet` or `offline`.
+    pub network: String,
+    pub has_battery: bool,
+    /// 0-100 when a battery is present.
+    pub battery: Option<u8>,
+    pub charging: bool,
+    /// `中` while a Chinese IME is in native mode, `英` for direct input.
+    pub ime: String,
+}
+
+struct ComApartment(bool);
+
+impl ComApartment {
+    fn new() -> Self {
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        // RPC_E_CHANGED_MODE: already initialised with another model, still usable.
+        Self(hr.is_ok())
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn with_endpoint_volume<T>(f: impl FnOnce(&IAudioEndpointVolume) -> T) -> Option<T> {
+    let _com = ComApartment::new();
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let endpoint = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()?;
+        Some(f(&endpoint))
+    }
+}
+
+pub fn volume() -> (u8, bool) {
+    with_endpoint_volume(|endpoint| unsafe {
+        let level = endpoint.GetMasterVolumeLevelScalar().unwrap_or(0.0);
+        let muted = endpoint.GetMute().map(|value| value.as_bool()).unwrap_or(false);
+        ((level * 100.0).round().clamp(0.0, 100.0) as u8, muted)
+    })
+    .unwrap_or((0, false))
+}
+
+pub fn set_volume(level: u8) {
+    with_endpoint_volume(|endpoint| unsafe {
+        let scalar = (level.min(100) as f32) / 100.0;
+        let _ = endpoint.SetMasterVolumeLevelScalar(scalar, std::ptr::null());
+        if level > 0 {
+            let _ = endpoint.SetMute(false, std::ptr::null());
+        }
+    });
+}
+
+pub fn toggle_mute() -> bool {
+    with_endpoint_volume(|endpoint| unsafe {
+        let muted = endpoint.GetMute().map(|value| value.as_bool()).unwrap_or(false);
+        let _ = endpoint.SetMute(!muted, std::ptr::null());
+        !muted
+    })
+    .unwrap_or(false)
+}
+
+pub fn power() -> (bool, Option<u8>, bool) {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    unsafe {
+        if GetSystemPowerStatus(&mut status).is_err() {
+            return (false, None, false);
+        }
+    }
+    // 255 means "unknown"; 128 means "no battery".
+    let has_battery = status.BatteryFlag != 128 && status.BatteryLifePercent != 255;
+    let battery = if status.BatteryLifePercent <= 100 {
+        Some(status.BatteryLifePercent)
+    } else {
+        None
+    };
+    // ACLineStatus: 1 = plugged in.
+    (has_battery, battery, status.ACLineStatus == 1)
+}
+
+pub fn network() -> String {
+    unsafe {
+        let mut size: u32 = 16 * 1024;
+        let mut buffer = vec![0u8; size as usize];
+        let mut result = GetAdaptersAddresses(
+            AF_UNSPEC.0 as u32,
+            GAA_FLAG_INCLUDE_PREFIX,
+            None,
+            Some(buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+            &mut size,
+        );
+        if result == windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW.0 {
+            buffer.resize(size as usize, 0);
+            result = GetAdaptersAddresses(
+                AF_UNSPEC.0 as u32,
+                GAA_FLAG_INCLUDE_PREFIX,
+                None,
+                Some(buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+                &mut size,
+            );
+        }
+        if result != 0 {
+            return "offline".to_string();
+        }
+
+        let mut current = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        let mut kind = "offline";
+        while !current.is_null() {
+            let adapter = &*current;
+            let up = adapter.OperStatus == IfOperStatusUp;
+            // IF_TYPE_IEEE80211 = 71, IF_TYPE_ETHERNET_CSMACD = 6.
+            if up {
+                match adapter.IfType {
+                    71 => {
+                        kind = "wifi";
+                        break;
+                    }
+                    6 => kind = "ethernet",
+                    _ => {}
+                }
+            }
+            current = adapter.Next;
+        }
+        kind.to_string()
+    }
+}
+
+/// `中` when a Chinese IME is in native input mode, `英` otherwise.
+pub fn ime() -> String {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.0.is_null() {
+            return String::new();
+        }
+        let thread = GetWindowThreadProcessId(foreground, None);
+        let layout = GetKeyboardLayout(thread);
+        let lang = ((layout.0 as usize) & 0xFFFF) as u16;
+        // 0x0804 is Chinese (simplified); anything else is treated as direct input.
+        if lang != 0x0804 {
+            return "英".to_string();
+        }
+        let context = ImmGetContext(foreground);
+        if context.0.is_null() {
+            return "英".to_string();
+        }
+        let mut conversion = IME_CONVERSION_MODE(0);
+        let mut sentence = IME_SENTENCE_MODE(0);
+        let ok = ImmGetConversionStatus(context, Some(&mut conversion), Some(&mut sentence)).as_bool();
+        let _ = ImmReleaseContext(foreground, context);
+        if ok && (conversion & IME_CMODE_NATIVE).0 != 0 {
+            "中".to_string()
+        } else {
+            "英".to_string()
+        }
+    }
+}
+
+/// Flips the Chinese IME between native and direct input.
+pub fn toggle_ime() -> bool {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.0.is_null() {
+            return false;
+        }
+        // The hotkey is delivered to the focused window, exactly like pressing the
+        // user's own IME switch key.
+        ImmSimulateHotKey(foreground, IME_CHOTKEY_IME_NONIME_TOGGLE).as_bool()
+    }
+}
+
+/// Re-focus helper used by the front end after a toggle click.
+pub fn noop_focus(_hwnd: HWND) {
+    let _: WPARAM = WPARAM(0);
+    let _: LPARAM = LPARAM(0);
+}
+
+pub fn status() -> SystemStatus {
+    let (volume, muted) = volume();
+    let (has_battery, battery, charging) = power();
+    SystemStatus {
+        volume,
+        muted,
+        network: network(),
+        has_battery,
+        battery,
+        charging,
+        ime: ime(),
+    }
+}

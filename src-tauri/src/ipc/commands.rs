@@ -450,3 +450,26 @@ pub fn set_autostart(
 pub fn dock_set_hit_area(app: AppHandle, left: i32, top: i32, right: i32, bottom: i32) {
     crate::dock::set_hit_area(&app, left, top, right, bottom);
 }
+/// Volume, network, battery and IME state for the dock's system corner.
+#[tauri::command]
+pub fn system_status() -> crate::platform::win::system::SystemStatus {
+    crate::platform::win::system::status()
+}
+
+#[tauri::command]
+pub fn set_volume(level: u8) -> crate::platform::win::system::SystemStatus {
+    crate::platform::win::system::set_volume(level);
+    crate::platform::win::system::status()
+}
+
+#[tauri::command]
+pub fn toggle_mute() -> crate::platform::win::system::SystemStatus {
+    crate::platform::win::system::toggle_mute();
+    crate::platform::win::system::status()
+}
+
+#[tauri::command]
+pub fn toggle_ime() -> crate::platform::win::system::SystemStatus {
+    crate::platform::win::system::toggle_ime();
+    crate::platform::win::system::status()
+}
