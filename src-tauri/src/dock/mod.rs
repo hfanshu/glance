@@ -89,6 +89,11 @@ static RESERVED_LOGICAL: std::sync::atomic::AtomicI32 = std::sync::atomic::Atomi
 static LAST_WORK_BOTTOM: std::sync::atomic::AtomicI32 =
     std::sync::atomic::AtomicI32::new(i32::MIN);
 
+/// Work-area bottom measured before our own app bar reserved its strip; the dock
+/// is positioned from this so a stale reservation can never push it off-screen.
+static PLACEMENT_BOTTOM: std::sync::atomic::AtomicI32 =
+    std::sync::atomic::AtomicI32::new(i32::MIN);
+
 pub fn window_size(_item_count: usize, _magnification: f32) -> (i32, i32) {
     (FULL_WIDTH, BASE_HEIGHT + MENU_SPACE)
 }
@@ -317,18 +322,24 @@ fn apply_geometry(app: &AppHandle, window: &tauri::WebviewWindow, width: i32, he
         tracing::warn!("no primary monitor, cannot place dock");
         return;
     };
-    let (work_w, mut work_h) = primary.work_size_logical();
-    // Once the strip is registered as an app bar the work area no longer includes
-    // it; add it back so the dock does not creep upwards on every re-layout.
-    work_h += RESERVED_LOGICAL.load(std::sync::atomic::Ordering::Relaxed);
+    let (work_w, _) = primary.work_size_logical();
     let scale = primary.scale;
     // `FULL_WIDTH` means "as wide as the work area": the shelf runs edge to edge.
     let width = if width == FULL_WIDTH { work_w } else { width };
     let phys_x = primary.work_left + (((work_w - width) as f64 / 2.0).max(0.0) * scale).round() as i32;
-    let phys_y =
-        primary.work_top + (((work_h - height - BOTTOM_GAP) as f64).max(0.0) * scale).round() as i32;
     let phys_w = (width as f64 * scale).round() as i32;
     let phys_h = (height as f64 * scale).round() as i32;
+
+    // Anchor to the bottom measured *before* our own app bar reserved its strip.
+    // Reading the live work area here would double-count that reservation and
+    // push the dock below the screen edge.
+    let measured = PLACEMENT_BOTTOM.load(std::sync::atomic::Ordering::Relaxed);
+    let bottom = if measured == i32::MIN {
+        primary.work_bottom
+    } else {
+        measured
+    };
+    let phys_y = bottom - phys_h - (BOTTOM_GAP as f64 * scale).round() as i32;
 
     // One atomic call: the dock is bottom-anchored, so resizing and moving are
     // only correct together (see shell::set_bounds).
@@ -723,24 +734,28 @@ pub fn sync_placement(app: &AppHandle) {
         return;
     };
 
-    if RESERVED_LOGICAL.swap(0, Ordering::Relaxed) > 0 {
+    let previous = RESERVED_LOGICAL.swap(0, Ordering::Relaxed);
+    if previous > 0 {
         shell::remove_appbar(hwnd);
     }
 
     let reserve = (APPBAR_RESERVE as f64 * primary.scale).round() as i32;
+    // A strip of ours may still be reserved (the window was destroyed and its app
+    // bar entry is still being cleaned up); measure from the real work area.
+    let base_bottom = primary.work_bottom
+        + if previous > 0 {
+            (previous as f64 * primary.scale).round() as i32
+        } else {
+            0
+        };
     let (width, height) = window_size(0, 1.0);
+    PLACEMENT_BOTTOM.store(base_bottom, Ordering::Relaxed);
 
-    if shell::register_appbar(
-        hwnd,
-        primary.work_left,
-        primary.work_right,
-        primary.work_bottom,
-        reserve,
-    ) {
+    if shell::register_appbar(hwnd, primary.work_left, primary.work_right, base_bottom, reserve) {
         RESERVED_LOGICAL.store(APPBAR_RESERVE, Ordering::Relaxed);
-        LAST_WORK_BOTTOM.store(primary.work_bottom - reserve, Ordering::Relaxed);
+        LAST_WORK_BOTTOM.store(base_bottom - reserve, Ordering::Relaxed);
     } else {
-        LAST_WORK_BOTTOM.store(primary.work_bottom, Ordering::Relaxed);
+        LAST_WORK_BOTTOM.store(base_bottom, Ordering::Relaxed);
     }
 
     apply_geometry(app, &window, width, height);
@@ -750,6 +765,21 @@ pub fn sync_placement(app: &AppHandle) {
 pub fn watch_work_area(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(2));
+
+        // Self-healing: a start-up race or a stray close can leave the process
+        // running with no dock window at all. Rebuild it instead of leaving a
+        // reserved strip with nothing drawn on it.
+        if app.get_webview_window("dock").is_none() {
+            let state = app.state::<AppState>();
+            if state.config.read(|cfg| cfg.dock.enabled) {
+                tracing::warn!("dock window missing, recreating");
+                if let Err(err) = ensure_window(&app) {
+                    tracing::warn!("dock recreate failed: {err:#}");
+                }
+                continue;
+            }
+        }
+
         let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
             continue;
         };
@@ -841,6 +871,14 @@ fn place_network_panel(
         (width * scale) as u32,
         (height * scale) as u32,
     ));
+}
+
+/// Called when the dock window is destroyed: the reserved strip and the measured
+/// anchor are gone with it, so the next window must start from a clean slate.
+pub(crate) fn note_window_destroyed() {
+    RESERVED_LOGICAL.store(0, std::sync::atomic::Ordering::Relaxed);
+    PLACEMENT_BOTTOM.store(i32::MIN, std::sync::atomic::Ordering::Relaxed);
+    LAST_WORK_BOTTOM.store(i32::MIN, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn close_network_panel(app: &AppHandle) {

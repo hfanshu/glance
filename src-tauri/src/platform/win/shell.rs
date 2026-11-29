@@ -297,6 +297,14 @@ unsafe extern "system" fn dock_hit_test(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    // The window is going away: hand the reserved strip back, otherwise the next
+    // dock window would reserve a second one on top of it.
+    if msg == 0x0002 {
+        remove_appbar(hwnd);
+        crate::dock::note_window_destroyed();
+        return DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
+
     if msg == WM_NCHITTEST && PASSTHROUGH.load(Ordering::Relaxed) {
         let x = (lparam.0 & 0xFFFF) as i16 as i32;
         let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
