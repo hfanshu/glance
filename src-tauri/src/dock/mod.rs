@@ -71,15 +71,13 @@ const MAG_FALLOFF_SUM: f32 = 1.0 + 2.0 * (1.0 - 1.0 / 3.0) + 2.0 * (1.0 - 2.0 / 
 /// "+" (add) button.
 const EXTRA_SLOTS: usize = 2;
 
-pub fn window_size(item_count: usize, magnification: f32) -> (i32, i32) {
-    let count = (item_count + EXTRA_SLOTS).max(1) as i32;
-    let content = BAR_PAD * 2 + count * ICON_BOX + (count - 1).max(0) * ITEM_GAP;
-    let growth = (magnification - 1.0).max(0.0) * ICON_BOX as f32 * MAG_FALLOFF_SUM;
-    // The shelf is centred, so it grows `growth / 2` to each side. Keep a margin
-    // on top because the rounded shelf also has its own padding and the end
-    // icons are what goes wrong first if this is too tight.
-    let slack = (growth / 2.0).ceil() as i32 + 18;
-    (content + slack * 2, BASE_HEIGHT + MENU_SPACE)
+/// The shelf spans the whole work area: a floating capsule leaves the window
+/// behind visible at its left and right, which reads as another application
+/// intruding into the dock row.
+pub const FULL_WIDTH: i32 = 0;
+
+pub fn window_size(_item_count: usize, _magnification: f32) -> (i32, i32) {
+    (FULL_WIDTH, BASE_HEIGHT + MENU_SPACE)
 }
 
 fn pretty_name(path: &str) -> String {
@@ -296,6 +294,8 @@ fn apply_geometry(app: &AppHandle, window: &tauri::WebviewWindow, width: i32, he
     };
     let (work_w, work_h) = primary.work_size_logical();
     let scale = primary.scale;
+    // `FULL_WIDTH` means "as wide as the work area": the shelf runs edge to edge.
+    let width = if width == FULL_WIDTH { work_w } else { width };
     let phys_x = primary.work_left + (((work_w - width) as f64 / 2.0).max(0.0) * scale).round() as i32;
     let phys_y =
         primary.work_top + (((work_h - height - BOTTOM_GAP) as f64).max(0.0) * scale).round() as i32;
