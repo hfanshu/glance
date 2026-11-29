@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 interface SystemStatus {
@@ -22,23 +22,24 @@ export function SystemCorner() {
   const [flash, setFlash] = useState<string | null>(null);
   const alive = useRef(true);
 
+  const refreshStatus = useCallback(async () => {
+    try {
+      const next = await invoke<SystemStatus>("system_status");
+      if (alive.current) setStatus(next);
+    } catch (err) {
+      console.warn("system_status failed", err);
+    }
+  }, []);
+
   useEffect(() => {
     alive.current = true;
-    const refresh = async () => {
-      try {
-        const next = await invoke<SystemStatus>("system_status");
-        if (alive.current) setStatus(next);
-      } catch (err) {
-        console.warn("system_status failed", err);
-      }
-    };
-    void refresh();
-    const id = window.setInterval(() => void refresh(), POLL_MS);
+    void refreshStatus();
+    const id = window.setInterval(() => void refreshStatus(), POLL_MS);
     return () => {
       alive.current = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [refreshStatus]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -65,6 +66,24 @@ export function SystemCorner() {
       apply(await invoke<SystemStatus>("set_volume", { level: next }), `${next}%`);
     } catch (err) {
       console.warn("set_volume failed", err);
+    }
+  };
+
+  const switchIme = async () => {
+    try {
+      await invoke("switch_input_method");
+      // Give the IME a moment, then refresh the indicator.
+      window.setTimeout(() => void refreshStatus(), 350);
+    } catch (err) {
+      console.warn("switch_input_method failed", err);
+    }
+  };
+
+  const openNetwork = async () => {
+    try {
+      await invoke("open_network_flyout");
+    } catch (err) {
+      console.warn("open_network_flyout failed", err);
     }
   };
 
@@ -95,16 +114,24 @@ export function SystemCorner() {
       {flash ? <div className="dock-system-flash">{flash}</div> : null}
 
       {status ? (
-        // Windows 11 hands IME mode to TSF, where ImmSimulateHotKey no longer
-        // switches anything reliably; this is an indicator, like the taskbar's.
-        <span className="dock-system-ime" title={`输入法：${status.ime || "英"}`}>
+        <button
+          type="button"
+          className="dock-system-ime"
+          title={`输入法：${status.ime || "英"}（点击切换 Win+Space）`}
+          onClick={() => void switchIme()}
+        >
           {status.ime || "英"}
-        </span>
+        </button>
       ) : null}
 
-      <span className="dock-system-net" title={networkLabel(status?.network)}>
+      <button
+        type="button"
+        className="dock-system-net"
+        title={`${networkLabel(status?.network)}（点击打开网络面板）`}
+        onClick={() => void openNetwork()}
+      >
         {networkIcon(status?.network)}
-      </span>
+      </button>
 
       <button
         type="button"

@@ -484,3 +484,14 @@ pub fn dock_set_halo(app: AppHandle, halo: Option<Vec<i32>>) {
 pub fn open_action_center() -> bool {
     crate::platform::win::system::open_action_center()
 }
+/// Win+Space: cycles between the installed input methods.
+#[tauri::command]
+pub fn switch_input_method() -> bool {
+    crate::platform::win::system::switch_input_method()
+}
+
+/// Opens the network flyout from the dock's network icon.
+#[tauri::command]
+pub fn open_network_flyout() -> bool {
+    crate::platform::win::system::open_network_flyout()
+}

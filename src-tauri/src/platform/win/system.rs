@@ -42,7 +42,12 @@ pub struct SystemStatus {
     pub ime: String,
 }
 
-struct ComApartment(bool);
+pub(super) struct ComApartment(bool);
+
+pub(super) fn com_apartment() -> ComApartment {
+    ComApartment::new()
+
+}
 
 impl ComApartment {
     fn new() -> Self {
@@ -164,8 +169,15 @@ pub fn network() -> String {
     }
 }
 
-/// `中` when a Chinese IME is in native input mode, `英` otherwise.
+/// `中` when the focused context is in native (Chinese) input mode, `英` otherwise.
 pub fn ime() -> String {
+    if let Some(native) = super::tsf::native_mode() {
+        return if native { "中".to_string() } else { "英".to_string() };
+    }
+    ime_imm()
+}
+
+fn ime_imm() -> String {
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.0.is_null() {
@@ -196,6 +208,13 @@ pub fn ime() -> String {
 
 /// Flips the Chinese IME between native and direct input.
 pub fn toggle_ime() -> bool {
+    if let Some(native) = super::tsf::toggle() {
+        return native;
+    }
+    toggle_ime_imm()
+}
+
+fn toggle_ime_imm() -> bool {
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.0.is_null() {
@@ -244,6 +263,61 @@ pub fn open_action_center() -> bool {
             SW_SHOWNORMAL,
         );
         // ShellExecuteW returns a value greater than 32 on success.
+        result.0 as isize > 32
+    }
+}
+/// Cycles the input method with the shell's own switcher (Win+Space).
+///
+/// Both installed input methods report the same keyboard layout id, so there is no
+/// reliable way to observe the switch from outside; the shell handles it exactly as
+/// it would for a real key press.
+pub fn switch_input_method() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        SendInput, VIRTUAL_KEY, VK_LWIN, VK_SPACE,
+    };
+
+    fn key(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    let inputs = [
+        key(VK_LWIN, KEYBD_EVENT_FLAGS(0)),
+        key(VK_SPACE, KEYBD_EVENT_FLAGS(0)),
+        key(VK_SPACE, KEYEVENTF_KEYUP),
+        key(VK_LWIN, KEYEVENTF_KEYUP),
+    ];
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    sent == inputs.len() as u32
+}
+
+/// Opens the Windows network flyout.
+pub fn open_network_flyout() -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = "ms-availablenetworks:\0".encode_utf16().collect();
+    unsafe {
+        let result = ShellExecuteW(
+            None,
+            windows::core::PCWSTR(verb.as_ptr()),
+            windows::core::PCWSTR(target.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
         result.0 as isize > 32
     }
 }
