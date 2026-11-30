@@ -219,7 +219,9 @@ body {
 .dock-bar {
   position: relative;
   display: flex;
-  align-items: flex-end;
+  /* Icons sit on the capsule's vertical centre line, like macOS; the running dot
+     overflows into the bottom padding instead of pushing them up. */
+  align-items: center;
   /* macOS-style floating capsule: the shelf hugs its content and is centred, so
      the window region (measured from this box) is the capsule itself and the
      space beside it stays click-through. */
@@ -229,7 +231,7 @@ body {
   margin: 0 auto;
   justify-content: center;
   gap: 12px;
-  padding: 7px 14px 9px;
+  padding: 10px 14px 12px;
   border-radius: 18px;
   border: 0.5px solid var(--glass-border);
   background: var(--dock-bg);
@@ -1468,10 +1470,10 @@ body:has(.mb) {
 
 .dock-trash {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
   width: 44px;
-  height: 52px;
+  height: 44px;
   padding: 0;
   border: 0;
   background: transparent;
