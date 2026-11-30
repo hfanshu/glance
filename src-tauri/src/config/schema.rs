@@ -19,6 +19,9 @@ pub struct DockConfig {
     /// Show the macOS-style menu bar across the top of the screen.
     #[serde(default = "default_true")]
     pub menu_bar: bool,
+    /// Slide the dock off-screen until the pointer reaches the bottom edge.
+    #[serde(default)]
+    pub auto_hide: bool,
     /// Hover magnification factor; 1.0 disables the effect.
     pub magnification: f32,
     /// Launch targets in display order. Stored as paths (not indices) so they
@@ -31,6 +34,7 @@ impl Default for DockConfig {
         Self {
             enabled: true,
             menu_bar: true,
+            auto_hide: false,
             magnification: 1.55,
             pinned: default_pinned_apps(),
         }

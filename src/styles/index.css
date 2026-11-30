@@ -1521,3 +1521,26 @@ body:has(.mb) {
   text-overflow: ellipsis;
   pointer-events: none;
 }
+/* macOS "poof" when an icon is dragged off the dock. */
+.dock-poof {
+  position: fixed;
+  width: 52px;
+  height: 52px;
+  margin-left: -26px;
+  margin-top: -26px;
+  pointer-events: none;
+  animation: dock-poof 0.4s cubic-bezier(0.25, 0.9, 0.35, 1) forwards;
+}
+
+@keyframes dock-poof {
+  from {
+    transform: scale(1);
+    opacity: 0.95;
+    filter: blur(0);
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+    filter: blur(3px);
+  }
+}

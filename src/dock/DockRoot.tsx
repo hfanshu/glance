@@ -19,11 +19,23 @@ interface DockState {
   items: DockItem[];
   iconSize: number;
   magnification: number;
+  autoHide?: boolean;
   dark: boolean;
 }
 
 /// The macOS-style dock: a glass shelf at the bottom of the screen.
 ///
+/// macOS "poof": the removed icon swells and fades at the drop point.
+function puffAway(icon: string | null | undefined, x: number, y: number) {
+  const node = document.createElement("img");
+  node.src = icon ?? "";
+  node.className = "dock-poof";
+  node.style.left = `${x}px`;
+  node.style.top = `${y}px`;
+  document.body.appendChild(node);
+  window.setTimeout(() => node.remove(), 420);
+}
+
 /// True when a drag position (physical pixels) lands on the trash icon.
 function isOverTrash(position: { x: number; y: number } | undefined) {
   if (!position) return false;
@@ -44,6 +56,7 @@ export function DockRoot() {
   const [hovered, setHovered] = useState<number | null>(null);
   // Item id currently doing the macOS launch bounce.
   const [bouncing, setBouncing] = useState<string | null>(null);
+  const hideTimer = useRef<number | null>(null);
   // A file is being dragged over the trash.
   const [overTrash, setOverTrash] = useState(false);
   const [menu, setMenu] = useState<{ item: DockItem | null; x: number } | null>(null);
@@ -187,7 +200,7 @@ export function DockRoot() {
         setDropIndex(target);
       };
 
-      const onUp = () => {
+      const onUp = (upEvent: PointerEvent) => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         const target = dropRef.current;
@@ -195,6 +208,17 @@ export function DockRoot() {
         setDragIndex(null);
         setDropIndex(null);
         if (!moved || target === null) return;
+
+        // Dragging an icon off the shelf removes it, the way macOS does.
+        const bar = document.querySelector<HTMLElement>(".dock-bar")?.getBoundingClientRect();
+        const droppedOutside = bar ? upEvent.clientY < bar.top - 12 : false;
+        const draggedItem = stateRef.current?.items[index];
+        if (droppedOutside && draggedItem?.pinned) {
+          justDragged.current = true;
+          puffAway(draggedItem.icon, upEvent.clientX, upEvent.clientY);
+          void patchPinned(draggedItem, false);
+          return;
+        }
 
         justDragged.current = true;
         const items = stateRef.current?.items ?? [];
@@ -213,6 +237,43 @@ export function DockRoot() {
     },
     [moveItem],
   );
+
+  // Auto-hide: the shelf slides out of view until the pointer nears the bottom edge.
+  const autoHide = state?.autoHide ?? false;
+  useEffect(() => {
+    if (!autoHide) {
+      void invoke("dock_set_hidden", { hidden: false });
+      return;
+    }
+    const slide = (hidden: boolean) => {
+      void invoke("dock_set_hidden", { hidden }).catch((err: unknown) =>
+        console.warn("dock_set_hidden failed", err),
+      );
+    };
+    const timer = window.setTimeout(() => slide(true), 900);
+    const bar = document.querySelector(".dock-bar");
+    const onEnter = () => {
+      if (hideTimer.current !== null) {
+        window.clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
+      slide(false);
+    };
+    const onLeave = () => {
+      hideTimer.current = window.setTimeout(() => {
+        hideTimer.current = null;
+        slide(true);
+      }, 700) as unknown as number;
+    };
+    bar?.addEventListener("pointerenter", onEnter);
+    bar?.addEventListener("pointerleave", onLeave);
+    return () => {
+      window.clearTimeout(timer);
+      if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+      bar?.removeEventListener("pointerenter", onEnter);
+      bar?.removeEventListener("pointerleave", onLeave);
+    };
+  }, [autoHide]);
 
   // Dropping a file (or a shortcut) onto the dock pins it.
   useEffect(() => {
@@ -445,6 +506,19 @@ export function DockRoot() {
                   关闭窗口
                 </button>
               ) : null}
+              {menu.item.path ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void invoke("reveal_path", { path: menu.item!.path }).catch((err: unknown) =>
+                      console.warn("reveal_path failed", err),
+                    );
+                    closeMenu();
+                  }}
+                >
+                  在资源管理器中显示
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -462,6 +536,20 @@ export function DockRoot() {
                 <span>开机自启</span>
                 <span className="dock-menu-check" data-on={autostart === true}>
                   {autostart === null ? "…" : autostart ? "开" : "关"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void invoke("set_dock_auto_hide", { enabled: !autoHide }).catch((err: unknown) =>
+                    console.warn("set_dock_auto_hide failed", err),
+                  );
+                  closeMenu();
+                }}
+              >
+                <span>自动隐藏 Dock</span>
+                <span className="dock-menu-check" data-on={autoHide}>
+                  {autoHide ? "开" : "关"}
                 </span>
               </button>
               <button

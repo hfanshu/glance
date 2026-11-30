@@ -554,3 +554,27 @@ pub fn trash_empty() -> bool {
 pub fn trash_delete(paths: Vec<String>) -> Result<usize, String> {
     crate::platform::win::recycle::delete(&paths)
 }
+/// Shows a path in Explorer with the item selected.
+#[tauri::command]
+pub fn reveal_path(path: String) -> bool {
+    crate::dock::reveal_path(&path)
+}
+
+/// Turns the dock's auto-hide behaviour on or off.
+#[tauri::command]
+pub fn set_dock_auto_hide(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.config.mutate(|cfg| cfg.dock.auto_hide = enabled);
+    state.config.flush().map_err(|err| format!("{err:#}"))?;
+    crate::dock::refresh(&app);
+    Ok(())
+}
+
+/// Slides the dock out of / back into view.
+#[tauri::command]
+pub fn dock_set_hidden(app: AppHandle, hidden: bool) -> Result<(), String> {
+    crate::dock::set_hidden(&app, hidden).map_err(|err| format!("{err:#}"))
+}

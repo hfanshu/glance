@@ -56,6 +56,8 @@ pub struct DockItem {
 pub struct DockState {
     pub items: Vec<DockItem>,
     pub icon_size: u32,
+    /// The shelf slides away until the pointer reaches the bottom edge.
+    pub auto_hide: bool,
     pub magnification: f32,
     /// The dock window is its own document, so it needs the theme to style itself.
     pub dark: bool,
@@ -236,6 +238,7 @@ pub fn snapshot(dock: &DockConfig, dark: bool) -> DockState {
         items,
         icon_size: ICON_BOX as u32,
         magnification: dock.magnification,
+        auto_hide: dock.auto_hide,
         dark,
     }
 }
@@ -950,5 +953,64 @@ pub(crate) fn note_window_destroyed() {
 pub fn close_network_panel(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
         let _ = window.hide();
+    }
+}
+/// How many pixels of the shelf stay on screen while it is auto-hidden.
+const AUTO_HIDE_PEEK: i32 = 6;
+
+/// Slides the dock off the bottom edge (or back) without touching its reservation.
+pub fn set_hidden(app: &AppHandle, hidden: bool) -> Result<()> {
+    use std::sync::atomic::Ordering;
+
+    let window = app
+        .get_webview_window("dock")
+        .ok_or_else(|| anyhow!("dock window missing"))?;
+    let hwnd = shell::hwnd_of(&window)?;
+    let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
+        return Ok(());
+    };
+    let scale = primary.scale;
+    let measured = PLACEMENT_BOTTOM.load(Ordering::Relaxed);
+    let bottom = if measured == i32::MIN {
+        primary.work_bottom
+    } else {
+        measured
+    };
+    let (_, height) = window_size(0, 1.0);
+    let shown_y = bottom - (height as f64 * scale).round() as i32
+        - (BOTTOM_GAP as f64 * scale).round() as i32;
+    let offset = if hidden {
+        ((BAR_HEIGHT + BOTTOM_GAP - AUTO_HIDE_PEEK) as f64 * scale).round() as i32
+    } else {
+        0
+    };
+    shell::set_bounds(
+        hwnd,
+        primary.work_left,
+        shown_y + offset,
+        (primary.right - primary.left).max(1),
+        (height as f64 * scale).round() as i32,
+    )?;
+    Ok(())
+}
+
+/// Opens Explorer with the given path selected.
+pub fn reveal_path(path: &str) -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let exe: Vec<u16> = "explorer.exe\0".encode_utf16().collect();
+    let args: Vec<u16> = format!("/select,\"{path}\"\0").encode_utf16().collect();
+    unsafe {
+        let result = ShellExecuteW(
+            None,
+            windows::core::PCWSTR(verb.as_ptr()),
+            windows::core::PCWSTR(exe.as_ptr()),
+            windows::core::PCWSTR(args.as_ptr()),
+            None,
+            SW_SHOWNORMAL,
+        );
+        result.0 as isize > 32
     }
 }
