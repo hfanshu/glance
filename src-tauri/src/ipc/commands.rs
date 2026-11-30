@@ -497,8 +497,13 @@ pub fn open_network_flyout() -> bool {
 }
 /// Opens the dock's own network panel above the icon at `x` (client coordinates).
 #[tauri::command]
-pub async fn dock_open_network(app: AppHandle, x: i32) -> Result<(), String> {
-    crate::dock::toggle_network_panel(&app, x).map_err(|err| format!("{err:#}"))
+pub async fn dock_open_network(app: AppHandle, x: i32, from_bar: Option<bool>) -> Result<(), String> {
+    let anchor = if from_bar.unwrap_or(false) {
+        crate::dock::PanelAnchor::MenuBar
+    } else {
+        crate::dock::PanelAnchor::Dock
+    };
+    crate::dock::toggle_network_panel(&app, x, anchor).map_err(|err| format!("{err:#}"))
 }
 
 #[tauri::command]

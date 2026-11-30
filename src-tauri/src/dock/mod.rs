@@ -807,7 +807,16 @@ const NETWORK_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis
 /// Shows the network panel above the dock icon at `anchor_x` (logical client
 /// coordinates of the dock window). The Windows flyout itself cannot be anchored,
 /// so this is our own window.
-pub fn toggle_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
+/// Where the network panel hangs from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelAnchor {
+    /// Above the dock, used by the dock's own icon.
+    Dock,
+    /// Below the menu bar, used by its network item.
+    MenuBar,
+}
+
+pub fn toggle_network_panel(app: &AppHandle, anchor_x: i32, anchor: PanelAnchor) -> Result<()> {
     // Clicking the icon again closes the panel.
     if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
         if window.is_visible().unwrap_or(false) {
@@ -815,15 +824,15 @@ pub fn toggle_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
             return Ok(());
         }
     }
-    ensure_network_panel(app, anchor_x)
+    ensure_network_panel(app, anchor_x, anchor)
 }
 
-pub fn ensure_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
+pub fn ensure_network_panel(app: &AppHandle, anchor_x: i32, anchor: PanelAnchor) -> Result<()> {
     let width = 300.0;
     let height = 360.0;
 
     if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
-        place_network_panel(app, &window, anchor_x, width, height);
+        place_network_panel(app, &window, anchor_x, width, height, anchor);
         mark_network_shown();
         window.show()?;
         window.set_focus()?;
@@ -847,7 +856,7 @@ pub fn ensure_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
     .visible(false)
     .build()?;
 
-    place_network_panel(app, &window, anchor_x, width, height);
+    place_network_panel(app, &window, anchor_x, width, height, anchor);
 
     // Dismiss when the click lands anywhere outside, exactly like the picker.
     let handle = app.clone();
@@ -886,6 +895,7 @@ fn place_network_panel(
     anchor_x: i32,
     width: f64,
     height: f64,
+    anchor: PanelAnchor,
 ) {
     let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
         return;
@@ -903,8 +913,16 @@ fn place_network_panel(
     };
     let bar_bottom = screen_bottom - (BOTTOM_GAP as f64 * scale).round() as i32;
     let bar_top = bar_bottom - (BAR_HEIGHT as f64 * scale).round() as i32;
-    let panel_bottom = bar_top - (PANEL_GAP as f64 * scale).round() as i32;
-    let y = panel_bottom - (height * scale).round() as i32;
+    let y = match anchor {
+        PanelAnchor::Dock => {
+            let panel_bottom = bar_top - (PANEL_GAP as f64 * scale).round() as i32;
+            panel_bottom - (height * scale).round() as i32
+        }
+        // The menu bar owns the top edge: the panel opens right below it.
+        PanelAnchor::MenuBar => {
+            primary.top + ((super::menubar::BAR_HEIGHT + PANEL_GAP) as f64 * scale).round() as i32
+        }
+    };
 
     let centered = anchor_x as f64 - width / 2.0;
     let clamped = centered.max(8.0).min((work_w as f64 - width - 8.0).max(8.0));

@@ -19,7 +19,7 @@ use crate::platform::win::{monitor, shell};
 pub const MENUBAR_LABEL: &str = "menubar";
 
 /// Height of the visible bar.
-const BAR_HEIGHT: i32 = 26;
+pub const BAR_HEIGHT: i32 = 26;
 /// Room below the bar for the apple menu.
 const MENU_SPACE: i32 = 260;
 /// Width of the opened menu; the window region has to cover it.

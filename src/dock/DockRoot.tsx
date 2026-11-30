@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { SystemCorner } from "./SystemCorner";
 import { Trash } from "./Trash";
 
 interface DockItem {
@@ -411,7 +410,6 @@ export function DockRoot() {
           +
         </button>
 
-        <SystemCorner />
         <span className="dock-divider" aria-hidden="true" />
         <Trash highlighted={overTrash} />
       </div>

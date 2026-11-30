@@ -151,18 +151,58 @@ export function MenuBar() {
         ) : null}
 
         <div className="mb-right">
-          <span className="mb-item-status">{status?.ime || "中"}</span>
-          <span className="mb-item-status" title={networkLabel(status?.network)}>
+          <button
+            type="button"
+            className="mb-item-status"
+            title="切换输入法（Win+Space）"
+            onClick={() => void invoke("switch_input_method")}
+          >
+            {status?.ime || "中"}
+          </button>
+          <button
+            type="button"
+            className="mb-item-status"
+            title={`${networkLabel(status?.network)}（点击打开网络面板）`}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              void invoke("dock_open_network", {
+                x: Math.round(rect.left + rect.width / 2),
+                fromBar: true,
+              });
+            }}
+          >
             {networkIcon(status?.network)}
-          </span>
-          <span className="mb-item-status" title={`音量 ${status?.volume ?? 0}%`}>
+          </button>
+          <button
+            type="button"
+            className="mb-item-status"
+            title={`音量 ${status?.volume ?? 0}%（点击静音）`}
+            onClick={() => void invoke("toggle_mute")}
+          >
             {volumeIcon(status?.muted, status?.volume ?? 0)}
-          </span>
+          </button>
           {status?.hasBattery && status.battery != null ? (
             <span className="mb-item-status" title={`电池 ${Math.round(status.battery)}%`}>
               {Math.round(status.battery)}%
             </span>
           ) : null}
+          <button
+            type="button"
+            className="mb-item-status"
+            title="通知中心"
+            onClick={() => void invoke("open_action_center")}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6v2.1L3.2 10h9.6l-1.2-2.1V5.8A3.6 3.6 0 0 0 8 2.2Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <path d="M6.5 11.6a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          </button>
           <span className="mb-clock">
             {date} {time}
           </span>
