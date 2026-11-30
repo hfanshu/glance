@@ -30,6 +30,11 @@ const BOTTOM_GAP: i32 = 10;
 /// permanently: resizing the window on demand makes the WebView paint its old
 /// frame at the top of the taller client area, which reads as a flicker.
 const MENU_SPACE: i32 = 120;
+/// Height of the visible shelf (icons + their padding), not the hover area.
+const BAR_HEIGHT: i32 = ICON_BOX + 16;
+
+/// Gap between the shelf's top edge and a panel anchored above it.
+const PANEL_GAP: i32 = 8;
 /// Interactive strip at the bottom of the window (shelf plus magnified icons).
 const BASE_HEIGHT: i32 = ICON_BOX * 2 + BAR_PAD;
 
@@ -796,6 +801,12 @@ pub fn watch_work_area(app: AppHandle) {
 }
 pub const NETWORK_LABEL: &str = "dock-network";
 
+/// Same grace as the picker: a blur that arrives while the window manager is still
+/// handing over focus must not dismiss the panel.
+static NETWORK_SHOWN_AT: std::sync::Mutex<Option<std::time::Instant>> =
+    std::sync::Mutex::new(None);
+const NETWORK_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// Shows the network panel above the dock icon at `anchor_x` (logical client
 /// coordinates of the dock window). The Windows flyout itself cannot be anchored,
 /// so this is our own window.
@@ -816,6 +827,7 @@ pub fn ensure_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
 
     if let Some(window) = app.get_webview_window(NETWORK_LABEL) {
         place_network_panel(app, &window, anchor_x, width, height);
+        mark_network_shown();
         window.show()?;
         window.set_focus()?;
         return Ok(());
@@ -839,9 +851,36 @@ pub fn ensure_network_panel(app: &AppHandle, anchor_x: i32) -> Result<()> {
     .build()?;
 
     place_network_panel(app, &window, anchor_x, width, height);
+
+    // Dismiss when the click lands anywhere outside, exactly like the picker.
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Focused(false) = event {
+            let recent = NETWORK_SHOWN_AT
+                .lock()
+                .ok()
+                .and_then(|shown| *shown)
+                .map(|shown| shown.elapsed() < NETWORK_BLUR_GRACE)
+                .unwrap_or(false);
+            if recent {
+                return;
+            }
+            if let Some(panel) = handle.get_webview_window(NETWORK_LABEL) {
+                let _ = panel.hide();
+            }
+        }
+    });
+
+    mark_network_shown();
     window.show()?;
     window.set_focus()?;
     Ok(())
+}
+
+fn mark_network_shown() {
+    if let Ok(mut shown) = NETWORK_SHOWN_AT.lock() {
+        *shown = Some(std::time::Instant::now());
+    }
 }
 
 fn place_network_panel(
@@ -854,13 +893,21 @@ fn place_network_panel(
     let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
         return;
     };
-    let (work_w, work_h) = primary.work_size_logical();
+    let (work_w, _) = primary.work_size_logical();
     let scale = primary.scale;
-    // Dock window bottom, then lift by the bar height and a small gap.
-    let dock_bottom =
-        primary.work_top + (((work_h - BOTTOM_GAP) as f64).max(0.0) * scale) as i32;
-    let bar_height = (ICON_BOX + BAR_PAD + 16) as f64 * scale;
-    let y = dock_bottom - bar_height as i32 - (height * scale) as i32;
+
+    // Sit right on top of the shelf: the live work area already excludes our own
+    // app bar strip, so measure from the stored anchor instead.
+    let measured = PLACEMENT_BOTTOM.load(std::sync::atomic::Ordering::Relaxed);
+    let screen_bottom = if measured == i32::MIN {
+        primary.work_bottom
+    } else {
+        measured
+    };
+    let bar_bottom = screen_bottom - (BOTTOM_GAP as f64 * scale).round() as i32;
+    let bar_top = bar_bottom - (BAR_HEIGHT as f64 * scale).round() as i32;
+    let panel_bottom = bar_top - (PANEL_GAP as f64 * scale).round() as i32;
+    let y = panel_bottom - (height * scale).round() as i32;
 
     let centered = anchor_x as f64 - width / 2.0;
     let clamped = centered.max(8.0).min((work_w as f64 - width - 8.0).max(8.0));
