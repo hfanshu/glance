@@ -771,16 +771,13 @@ pub fn watch_work_area(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(2));
 
-        // Self-healing: a start-up race or a stray close can leave the process
-        // running with no dock window at all. Rebuild it instead of leaving a
-        // reserved strip with nothing drawn on it.
-        if app.get_webview_window("dock").is_none() {
+        // Self-healing: a dead handle counts as missing. A WebView2 failure leaves
+        // the labels behind, so checking the label alone never notices.
+        if !crate::app::window_alive(&app, "dock") {
             let state = app.state::<AppState>();
             if state.config.read(|cfg| cfg.dock.enabled) {
-                tracing::warn!("dock window missing, recreating");
-                if let Err(err) = ensure_window(&app) {
-                    tracing::warn!("dock recreate failed: {err:#}");
-                }
+                tracing::warn!("dock window gone, recovering");
+                crate::app::recover_windows(&app);
                 continue;
             }
         }

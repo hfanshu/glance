@@ -590,3 +590,58 @@ pub fn show_all(app: &AppHandle) {
         }
     }
 }
+
+/// True when a window's label exists *and* its handle is still a live window.
+///
+/// A WebView2 failure can take every window down while the Rust process keeps
+/// running; the labels then dangle and `get_webview_window` still answers.
+pub fn window_alive(app: &AppHandle, label: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+
+    let Some(window) = app.get_webview_window(label) else {
+        return false;
+    };
+    let Ok(hwnd) = crate::platform::win::shell::hwnd_of(&window) else {
+        return false;
+    };
+    unsafe { IsWindow(Some(hwnd)) }.as_bool()
+}
+
+/// Recreates whatever vanished. Windows does not tell us that the webview layer
+/// died, so this is driven from the dock watchdog.
+pub fn recover_windows(app: &AppHandle) {
+    let widgets = app
+        .state::<AppState>()
+        .config
+        .read(|cfg| cfg.widgets.clone());
+    let mut rebuilt = 0;
+
+    for widget in widgets.iter().filter(|widget| widget.visible) {
+        let label = format!("widget-{}", widget.id);
+        if window_alive(app, &label) {
+            continue;
+        }
+        if let Some(stale) = app.get_webview_window(&label) {
+            let _ = stale.destroy();
+        }
+        match crate::widgets::window::spawn(app, widget) {
+            Ok(_) => rebuilt += 1,
+            Err(err) => tracing::warn!(id = %widget.id, "widget rebuild failed: {err:#}"),
+        }
+    }
+
+    if !window_alive(app, "dock") {
+        if let Some(stale) = app.get_webview_window("dock") {
+            let _ = stale.destroy();
+        }
+        match crate::dock::ensure_window(app) {
+            Ok(_) => rebuilt += 1,
+            Err(err) => tracing::warn!("dock rebuild failed: {err:#}"),
+        }
+    }
+
+    if rebuilt > 0 {
+        tracing::warn!("rebuilt {rebuilt} missing window(s)");
+        finalize_windows(app);
+    }
+}
