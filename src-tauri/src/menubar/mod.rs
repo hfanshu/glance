@@ -85,9 +85,19 @@ pub fn ensure_window(app: &AppHandle) -> Result<()> {
     place(app, &window);
     apply_region(&window);
     window.show()?;
-    // Showing clamps a hidden window into the (now smaller) work area, so the
-    // position has to be re-asserted once it is on screen.
-    place(app, &window);
+
+    // Showing clamps a hidden window into the (now smaller) work area, and the
+    // clamp lands *after* this function returns. Re-assert the position a few
+    // times so the bar settles at the very top.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        for delay in [40u64, 160, 420, 900] {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            if let Some(window) = handle.get_webview_window(MENUBAR_LABEL) {
+                place(&handle, &window);
+            }
+        }
+    });
     Ok(())
 }
 
