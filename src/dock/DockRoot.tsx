@@ -286,7 +286,7 @@ export function DockRoot() {
         const growth = Math.ceil((base * (factor - 1)) / 2) + 8;
         halo = [
           Math.max(0, Math.floor(left - growth)),
-          Math.max(0, Math.floor(rect.top - base * (factor - 1) - 8)),
+          Math.max(0, Math.floor(rect.top - base * (factor - 1) - 30)),
           Math.min(window.innerWidth, Math.ceil(right + growth)),
           Math.ceil(rect.top + 2),
         ];
@@ -327,6 +327,7 @@ export function DockRoot() {
         data-running={item.running}
         data-dragging={dragIndex === index}
         data-bounce={bouncing === item.id}
+        data-hovered={hovered === index}
         style={{ width: Math.round(icon * scale) }}
         title={item.name}
         onPointerEnter={() => setHovered(index)}
@@ -344,6 +345,7 @@ export function DockRoot() {
           openMenu(item, event.clientX);
         }}
       >
+        {hovered === index ? <span className="dock-hover-label">{item.name}</span> : null}
         <span
           className="dock-icon"
           style={{ width: Math.round(icon * scale), height: Math.round(icon * scale) }}

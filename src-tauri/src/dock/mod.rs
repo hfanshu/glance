@@ -21,7 +21,7 @@ use crate::platform::win::{apps, icons, monitor, shell};
 
 /// Icon box in logical pixels at rest. The window reserves enough height for the
 /// magnification peak so growing icons are never clipped.
-const ICON_BOX: i32 = 44;
+const ICON_BOX: i32 = 52;
 const BAR_PAD: i32 = 10;
 const ITEM_GAP: i32 = 12;
 /// Gap between the dock and the bottom of the work area (above the taskbar).
@@ -31,7 +31,7 @@ const BOTTOM_GAP: i32 = 10;
 /// frame at the top of the taller client area, which reads as a flicker.
 const MENU_SPACE: i32 = 120;
 /// Height of the visible shelf (icons + their padding), not the hover area.
-const BAR_HEIGHT: i32 = ICON_BOX + 16;
+const BAR_HEIGHT: i32 = ICON_BOX + 24;
 
 /// Gap between the shelf's top edge and a panel anchored above it.
 const PANEL_GAP: i32 = 8;
