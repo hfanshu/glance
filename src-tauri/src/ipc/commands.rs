@@ -517,3 +517,14 @@ pub fn network_scan() -> crate::platform::win::wifi::NetworkState {
 pub fn network_connect(ssid: String) -> Result<(), String> {
     crate::platform::win::wifi::connect(&ssid)
 }
+/// Foreground window title and process name, for the menu bar.
+#[tauri::command]
+pub fn menubar_foreground() -> crate::platform::win::system::ForegroundApp {
+    crate::platform::win::system::foreground_app()
+}
+
+/// Expands or collapses the menu bar's clickable region with its menu.
+#[tauri::command]
+pub fn menubar_set_open(app: AppHandle, open: bool) -> bool {
+    crate::menubar::set_menu_open(&app, open)
+}

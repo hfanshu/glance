@@ -171,6 +171,10 @@ pub fn setup(app: &AppHandle) -> Result<()> {
         tracing::warn!("dock init failed: {err:#}");
     }
 
+    if let Err(err) = crate::menubar::ensure_window(app) {
+        tracing::warn!("menu bar init failed: {err:#}");
+    }
+
     spawn_ticker(app.clone());
     sync_autostart(app);
 

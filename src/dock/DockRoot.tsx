@@ -34,6 +34,8 @@ interface DockState {
 export function DockRoot() {
   const [state, setState] = useState<DockState | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
+  // Item id currently doing the macOS launch bounce.
+  const [bouncing, setBouncing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: DockItem | null; x: number } | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -105,6 +107,11 @@ export function DockRoot() {
   }, [menu, closeMenu]);
 
   const activate = useCallback((item: DockItem) => {
+    // macOS bounces the icon while a not-yet-running app starts.
+    if (!item.running) {
+      setBouncing(item.id);
+      window.setTimeout(() => setBouncing((current) => (current === item.id ? null : current)), 900);
+    }
     void invoke("dock_activate", { id: item.id }).catch((err: unknown) =>
       console.warn("dock_activate failed", err),
     );
@@ -294,6 +301,7 @@ export function DockRoot() {
         className="dock-item"
         data-running={item.running}
         data-dragging={dragIndex === index}
+        data-bounce={bouncing === item.id}
         style={{ width: Math.round(icon * scale) }}
         title={item.name}
         onPointerEnter={() => setHovered(index)}

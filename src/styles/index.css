@@ -220,15 +220,18 @@ body {
   position: relative;
   display: flex;
   align-items: flex-end;
-  /* The shelf is a full-width strip: a floating capsule left the window behind
-     visible on both sides, which looked like another app creeping into the dock
-     row. Icons stay centred; the system corner closes the right end. */
-  flex: 1 1 auto;
-  width: 100%;
+  /* macOS-style floating capsule: the shelf hugs its content and is centred, so
+     the window region (measured from this box) is the capsule itself and the
+     space beside it stays click-through. */
+  flex: 0 0 auto;
+  width: fit-content;
+  max-width: calc(100% - 40px);
+  margin: 0 auto;
   justify-content: center;
   gap: 12px;
-  padding: 7px 10px 9px;
-  border-radius: 16px 16px 0 0;
+  padding: 7px 14px 9px;
+  border-radius: 18px;
+  border: 0.5px solid var(--glass-border);
   background: var(--dock-bg);
   /* A strip, not a floating capsule: the defining edge is the top hairline, which
      stays visible on white and dark windows alike. */
@@ -1312,4 +1315,136 @@ body {
 
 .net-more:hover {
   color: var(--fg);
+}
+/* ---------- menu bar (macOS style) ---------- */
+
+html[data-surface="menubar"] body,
+body:has(.mb) {
+  background: transparent;
+  overflow: hidden;
+}
+
+.mb {
+  width: 100%;
+  height: 100%;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+.mb-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--menu-bg);
+  border-bottom: 0.5px solid var(--glass-border);
+  backdrop-filter: blur(24px) saturate(1.4);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: default;
+}
+
+.mb-apple {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.mb-apple:hover,
+.mb-apple[data-open="true"] {
+  background: var(--hairline);
+}
+
+.mb-appname {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mb-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  color: var(--fg-dim);
+}
+
+.mb-item-status {
+  display: flex;
+  align-items: center;
+  font-size: 11.5px;
+}
+
+.mb-clock {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  padding-left: 2px;
+}
+
+.mb-menu {
+  position: absolute;
+  top: 26px;
+  left: 6px;
+  width: 238px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--menu-bg);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(28px) saturate(1.5);
+}
+
+.mb-item {
+  display: block;
+  width: 100%;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-item:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.mb-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--hairline);
+}
+/* macOS launch bounce: two quick hops while the app starts. */
+.dock-item[data-bounce="true"] .dock-icon {
+  animation: dock-bounce 0.42s cubic-bezier(0.3, 0.7, 0.4, 1) 2;
+}
+
+@keyframes dock-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-9px);
+  }
+  70% {
+    transform: translateY(-2px);
+  }
 }

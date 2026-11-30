@@ -321,3 +321,61 @@ pub fn open_network_flyout() -> bool {
         result.0 as isize > 32
     }
 }
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ForegroundApp {
+    pub title: String,
+    pub app: String,
+}
+
+/// The window the user is working in, for the menu bar's title.
+pub fn foreground_app() -> ForegroundApp {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+
+    let mut title = String::new();
+    let mut app = String::new();
+
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_invalid() {
+            return ForegroundApp { title, app };
+        }
+        let mut buffer = [0u16; 512];
+        let length = GetWindowTextW(hwnd, &mut buffer);
+        if length > 0 {
+            title = String::from_utf16_lossy(&buffer[..length as usize]);
+        }
+
+        let mut pid = 0u32;
+        windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 {
+            if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let mut path = [0u16; 512];
+                let mut size = path.len() as u32;
+                if QueryFullProcessImageNameW(
+                    process,
+                    PROCESS_NAME_WIN32,
+                    windows::core::PWSTR(path.as_mut_ptr()),
+                    &mut size,
+                )
+                .is_ok()
+                {
+                    let full = String::from_utf16_lossy(&path[..size as usize]);
+                    app = full
+                        .rsplit(['\\', '/'])
+                        .next()
+                        .unwrap_or(&full)
+                        .trim_end_matches(".exe")
+                        .to_string();
+                }
+                let _ = CloseHandle(process);
+            }
+        }
+    }
+
+    ForegroundApp { title, app }
+}

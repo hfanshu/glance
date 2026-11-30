@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./styles/index.css";
 import { AppPicker } from "./dock/AppPicker";
 import { DockRoot } from "./dock/DockRoot";
+import { MenuBar } from "./menubar/MenuBar";
 import { NetworkPanel } from "./dock/NetworkPanel";
 import { WidgetRoot } from "./shell/WidgetRoot";
 
@@ -22,6 +23,8 @@ if (container) {
       <AppPicker />
     ) : kind === "network" ? (
       <NetworkPanel />
+    ) : kind === "menubar" ? (
+      <MenuBar />
     ) : (
       <WidgetRoot kind={kind} id={id} />
     ),

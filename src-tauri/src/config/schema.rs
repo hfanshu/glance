@@ -16,6 +16,9 @@ const LAYOUT_MARGIN: i32 = 24;
 #[serde(rename_all = "camelCase", default)]
 pub struct DockConfig {
     pub enabled: bool,
+    /// Show the macOS-style menu bar across the top of the screen.
+    #[serde(default = "default_true")]
+    pub menu_bar: bool,
     /// Hover magnification factor; 1.0 disables the effect.
     pub magnification: f32,
     /// Launch targets in display order. Stored as paths (not indices) so they
@@ -27,6 +30,7 @@ impl Default for DockConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            menu_bar: true,
             magnification: 1.55,
             pinned: default_pinned_apps(),
         }
@@ -367,4 +371,8 @@ pub fn default_layout(work_w: i32, work_h: i32) -> Vec<WidgetConfig> {
     weather.anchor = Anchor::BottomRight;
 
     vec![calendar, sysmon, clock, weather]
+}
+
+fn default_true() -> bool {
+    true
 }

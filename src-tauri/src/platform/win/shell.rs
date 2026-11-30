@@ -6,9 +6,12 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use anyhow::{anyhow, Result};
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, DeleteObject, HGDIOBJ, SetWindowRgn, RGN_OR,
+};
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, SetWindowSubclass, ABE_BOTTOM, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    DefSubclassProc, SetWindowSubclass, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
+    ABM_SETPOS,
     APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -496,5 +499,56 @@ pub fn remove_appbar(hwnd: HWND) {
             ..Default::default()
         };
         SHAppBarMessage(ABM_REMOVE, &mut data);
+    }
+}
+/// Reserves a strip along the top of the monitor, the way a menu bar does.
+pub fn register_appbar_top(hwnd: HWND, left: i32, right: i32, top: i32, reserve: i32) -> bool {
+    if reserve <= 0 {
+        return false;
+    }
+    unsafe {
+        let mut data = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uCallbackMessage: APPBAR_CALLBACK,
+            uEdge: ABE_TOP,
+            rc: RECT {
+                left,
+                top,
+                right,
+                bottom: top + reserve,
+            },
+            lParam: LPARAM(0),
+        };
+        SHAppBarMessage(ABM_NEW, &mut data);
+
+        let mut query = APPBARDATA { ..data };
+        SHAppBarMessage(ABM_QUERYPOS, &mut query);
+        query.rc.top = top;
+        query.rc.bottom = top + reserve;
+
+        let mut set = APPBARDATA { rc: query.rc, ..data };
+        SHAppBarMessage(ABM_SETPOS, &mut set);
+        true
+    }
+}
+
+/// Clips a window to the union of `rects` (client coordinates).
+///
+/// Used by surfaces that are larger than what they draw, so the leftover area is
+/// transparent to clicks instead of swallowing them.
+pub fn set_client_region(hwnd: HWND, rects: &[(i32, i32, i32, i32)]) -> bool {
+    let Some(first) = rects.first() else {
+        return false;
+    };
+    unsafe {
+        let combined = CreateRectRgn(first.0, first.1, first.2, first.3);
+        for rect in &rects[1..] {
+            let part = CreateRectRgn(rect.0, rect.1, rect.2, rect.3);
+            let _ = CombineRgn(Some(combined), Some(combined), Some(part), RGN_OR);
+            let _ = DeleteObject(HGDIOBJ(part.0));
+        }
+        let _ = SetWindowRgn(hwnd, Some(combined), true);
+        true
     }
 }

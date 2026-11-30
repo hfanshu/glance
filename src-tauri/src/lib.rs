@@ -6,6 +6,7 @@
 mod app;
 mod config;
 mod dock;
+mod menubar;
 mod ipc;
 mod logging;
 mod platform;
@@ -85,6 +86,8 @@ pub fn run() {
             ipc::commands::dock_close_network,
             ipc::commands::network_scan,
             ipc::commands::network_connect,
+            ipc::commands::menubar_foreground,
+            ipc::commands::menubar_set_open,
             ipc::commands::detect_location,
             ipc::commands::get_autostart,
             ipc::commands::set_autostart,
