@@ -528,3 +528,24 @@ pub fn menubar_foreground() -> crate::platform::win::system::ForegroundApp {
 pub fn menubar_set_open(app: AppHandle, open: bool) -> bool {
     crate::menubar::set_menu_open(&app, open)
 }
+/// Item count and emptiness for the dock's trash icon.
+#[tauri::command]
+pub fn trash_info() -> crate::platform::win::recycle::TrashInfo {
+    crate::platform::win::recycle::info()
+}
+
+#[tauri::command]
+pub fn trash_open() -> bool {
+    crate::platform::win::recycle::open()
+}
+
+#[tauri::command]
+pub fn trash_empty() -> bool {
+    crate::platform::win::recycle::empty()
+}
+
+/// Moves dropped paths to the recycle bin (the shell asks for confirmation).
+#[tauri::command]
+pub fn trash_delete(paths: Vec<String>) -> Result<usize, String> {
+    crate::platform::win::recycle::delete(&paths)
+}

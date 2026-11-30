@@ -9,6 +9,8 @@ pub mod icons;
 pub mod monitor;
 pub mod system;
 pub mod tsf;
+pub mod minimize;
+pub mod recycle;
 pub mod wifi;
 pub mod registry;
 pub mod shell;

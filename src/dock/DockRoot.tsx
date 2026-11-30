@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { SystemCorner } from "./SystemCorner";
+import { Trash } from "./Trash";
 
 interface DockItem {
   id: string;
@@ -24,6 +25,14 @@ interface DockState {
 
 /// The macOS-style dock: a glass shelf at the bottom of the screen.
 ///
+/// True when a drag position (physical pixels) lands on the trash icon.
+function isOverTrash(position: { x: number; y: number } | undefined) {
+  if (!position) return false;
+  const scale = window.devicePixelRatio || 1;
+  const target = document.elementFromPoint(position.x / scale, position.y / scale);
+  return !!(target && target.closest(".dock-trash"));
+}
+
 /// Magnification is computed per item from the hovered index so the items next to
 /// the cursor grow too; widening the items (instead of scaling them in place) is
 /// what pushes neighbours apart, which is the part that makes it feel like a dock.
@@ -36,6 +45,8 @@ export function DockRoot() {
   const [hovered, setHovered] = useState<number | null>(null);
   // Item id currently doing the macOS launch bounce.
   const [bouncing, setBouncing] = useState<string | null>(null);
+  // A file is being dragged over the trash.
+  const [overTrash, setOverTrash] = useState(false);
   const [menu, setMenu] = useState<{ item: DockItem | null; x: number } | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -210,9 +221,24 @@ export function DockRoot() {
     let unlisten: (() => void) | undefined;
     void getCurrentWebviewWindow()
       .onDragDropEvent((event) => {
+        if (event.payload.type === "over") {
+          setOverTrash(isOverTrash(event.payload.position));
+          return;
+        }
+        if (event.payload.type === "leave") {
+          setOverTrash(false);
+          return;
+        }
         if (event.payload.type !== "drop") return;
+        setOverTrash(false);
         // Narrowing is lost inside the async closure, so copy the paths out.
         const paths = event.payload.paths ?? [];
+        if (paths.length > 0 && isOverTrash(event.payload.position)) {
+          void invoke("trash_delete", { paths }).catch((err: unknown) =>
+            console.warn("trash_delete failed", err),
+          );
+          return;
+        }
         void (async () => {
           for (const path of paths) await addPath(path);
         })();
@@ -386,6 +412,8 @@ export function DockRoot() {
         </button>
 
         <SystemCorner />
+        <span className="dock-divider" aria-hidden="true" />
+        <Trash highlighted={overTrash} />
       </div>
 
       {menu ? (

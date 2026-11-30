@@ -175,6 +175,8 @@ pub fn setup(app: &AppHandle) -> Result<()> {
         tracing::warn!("menu bar init failed: {err:#}");
     }
 
+    crate::platform::win::minimize::start();
+
     spawn_ticker(app.clone());
     sync_autostart(app);
 

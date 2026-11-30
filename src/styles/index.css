@@ -1448,3 +1448,43 @@ body:has(.mb) {
     transform: translateY(-2px);
   }
 }
+/* macOS divider between the app icons and the trash. */
+.dock-divider {
+  width: 1px;
+  height: 34px;
+  margin: 0 2px;
+  background: var(--hairline);
+}
+
+.dock-trash {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 44px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: transform 0.12s ease-out, color 0.12s ease-out;
+}
+
+.dock-trash svg {
+  width: 30px;
+  height: 32px;
+}
+
+.dock-trash:hover {
+  color: var(--fg);
+  transform: scale(1.08);
+}
+
+.dock-trash[data-full="true"] {
+  color: var(--fg);
+}
+
+.dock-trash[data-drop="true"] {
+  color: var(--accent);
+  transform: scale(1.16) translateY(-4px);
+}
