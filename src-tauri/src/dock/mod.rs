@@ -745,14 +745,18 @@ pub fn sync_placement(app: &AppHandle) {
     }
 
     let reserve = (APPBAR_RESERVE as f64 * primary.scale).round() as i32;
-    // A strip of ours may still be reserved (the window was destroyed and its app
-    // bar entry is still being cleaned up); measure from the real work area.
-    let base_bottom = primary.work_bottom
-        + if previous > 0 {
-            (previous as f64 * primary.scale).round() as i32
-        } else {
-            0
-        };
+    // Add the strip back only when the work area still shows it as reserved. If
+    // the shell dropped our app bar (a crashed webview takes the window, and the
+    // reservation with it) the measured area is already the real one; adding the
+    // reserve again would push the dock below the screen edge.
+    let last = LAST_WORK_BOTTOM.load(Ordering::Relaxed);
+    let still_reserved = previous > 0 && last != i32::MIN && primary.work_bottom == last;
+    let base_bottom = (if still_reserved {
+        primary.work_bottom + (previous as f64 * primary.scale).round() as i32
+    } else {
+        primary.work_bottom
+    })
+    .min(primary.bottom);
     let (width, height) = window_size(0, 1.0);
     PLACEMENT_BOTTOM.store(base_bottom, Ordering::Relaxed);
 
