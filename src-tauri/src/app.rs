@@ -277,6 +277,7 @@ fn dump_diagnostics(app: &AppHandle) {
     let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
 
     let mut windows = Vec::new();
+
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;
@@ -325,6 +326,7 @@ fn finalize_windows(app: &AppHandle) {
     let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
     let on_top = debug_on_top(&state.config);
 
+
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;
@@ -363,6 +365,7 @@ fn repin(app: &AppHandle) {
     }
     let on_top = debug_on_top(&state.config);
     let mode = *state.mode.read().unwrap_or_else(|e| e.into_inner());
+
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;
@@ -392,6 +395,25 @@ fn sync_fullscreen(app: &AppHandle) {
         .hidden_for_fullscreen
         .store(should_hide, Ordering::Relaxed);
     tracing::info!(hide = should_hide, "fullscreen state changed");
+
+    // The dock and the menu bar are always-on-top surfaces: a full-screen app would
+    // have them drawn over its content, so they step aside with the widgets.
+    if let Some(window) = app.get_webview_window("dock") {
+        if should_hide {
+            let _ = window.hide();
+        } else {
+            let _ = window.show();
+            crate::dock::sync_placement(app);
+        }
+    }
+    if let Some(window) = app.get_webview_window(crate::menubar::MENUBAR_LABEL) {
+        if should_hide {
+            let _ = window.hide();
+        } else {
+            crate::menubar::reveal(app);
+        }
+    }
+
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;
@@ -542,6 +564,7 @@ pub fn apply_mode(app: &AppHandle, mode: Mode) {
     }
     let on_top = debug_on_top(&state.config);
 
+
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;
@@ -582,6 +605,7 @@ pub struct ShellState {
 pub fn show_all(app: &AppHandle) {
     let state = app.state::<AppState>();
     let debug_top = debug_on_top(&state.config);
+
     for (label, window) in app.webview_windows() {
         if !label.starts_with("widget-") {
             continue;

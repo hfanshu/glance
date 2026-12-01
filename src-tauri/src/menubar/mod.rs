@@ -125,6 +125,28 @@ fn place(app: &AppHandle, window: &tauri::WebviewWindow) {
     let _ = app;
 }
 
+/// Brings the bar back after it was hidden for a full-screen app.
+pub fn reveal(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MENUBAR_LABEL) else {
+        return;
+    };
+    let _ = window.show();
+    place(app, &window);
+    apply_region(&window);
+
+    // Showing clamps the window into the work area again, and the clamp lands after
+    // this returns; re-assert the position the same way creation does.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        for delay in [40u64, 160, 420, 900] {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            if let Some(window) = handle.get_webview_window(MENUBAR_LABEL) {
+                place(&handle, &window);
+            }
+        }
+    });
+}
+
 /// Clips the window to the bar, plus the menu panel while it is open.
 pub fn apply_region(window: &tauri::WebviewWindow) {
     let Ok(hwnd) = shell::hwnd_of(window) else {
