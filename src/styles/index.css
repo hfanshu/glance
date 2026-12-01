@@ -277,8 +277,9 @@ body {
   filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35));
 }
 
+/* macOS dims the pressed icon; it does not move, so no transform here. */
 .dock-item:active .dock-icon {
-  transform: translateX(-50%) translateY(2px) scale(0.97);
+  filter: brightness(0.88);
 }
 
 .dock-fallback {
@@ -1449,15 +1450,17 @@ body:has(.mb) {
 }
 
 @keyframes dock-bounce {
+  /* Keep the -50% centring: a bare translateY would drop it and shift the icon
+     sideways for the length of the animation. */
   0%,
   100% {
-    transform: translateY(0);
+    transform: translateX(-50%) translateY(0);
   }
   35% {
-    transform: translateY(-9px);
+    transform: translateX(-50%) translateY(-9px);
   }
   70% {
-    transform: translateY(-2px);
+    transform: translateX(-50%) translateY(-2px);
   }
 }
 /* macOS has no divider line before the trash, just a wider gap. */
