@@ -75,6 +75,14 @@ pub struct AppState {
 }
 
 pub fn setup(app: &AppHandle) -> Result<()> {
+    // A host process (an Electron-based tool, an IDE) can leave this set in the
+    // environment we inherited. Every app launched from the dock would then start in
+    // plain-Node mode and exit immediately, so drop it before launching anything.
+    if std::env::var_os("ELECTRON_RUN_AS_NODE").is_some() {
+        tracing::info!("clearing ELECTRON_RUN_AS_NODE inherited from the parent process");
+        std::env::remove_var("ELECTRON_RUN_AS_NODE");
+    }
+
     let config_path = crate::platform::config_path().context("%APPDATA% is not set")?;
     let config = ConfigStore::load(config_path);
 
