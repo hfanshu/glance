@@ -188,10 +188,14 @@ export function DockRoot() {
         },
       );
       const startX = event.clientX;
+      const startY = event.clientY;
       let moved = false;
 
       const onMove = (moveEvent: PointerEvent) => {
-        if (!moved && Math.abs(moveEvent.clientX - startX) < 5) return;
+        // A click with a shaky hand must stay a click: require real travel in any
+        // direction, not just a couple of horizontal pixels.
+        const travel = Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY);
+        if (!moved && travel < 10) return;
         moved = true;
         setDragIndex(index);
         let target = centers.findIndex((center) => moveEvent.clientX < center);
@@ -220,7 +224,6 @@ export function DockRoot() {
           return;
         }
 
-        justDragged.current = true;
         const items = stateRef.current?.items ?? [];
         const dragged = items[index];
         if (!dragged) return;
@@ -229,6 +232,12 @@ export function DockRoot() {
         const before = items
           .slice(0, target)
           .filter((item, itemIndex) => item.pinned && itemIndex !== index).length;
+        // Where the dragged icon already is. Landing on its own slot is not a move,
+        // so the gesture stays a click and the app still opens.
+        const current = items.slice(0, index).filter((item) => item.pinned).length;
+        if (before === current) return;
+
+        justDragged.current = true;
         void moveItem(dragged.id, before);
       };
 
