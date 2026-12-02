@@ -25,7 +25,8 @@ const ICON_BOX: i32 = 52;
 const BAR_PAD: i32 = 10;
 const ITEM_GAP: i32 = 12;
 /// Gap between the dock and the bottom of the work area (above the taskbar).
-const BOTTOM_GAP: i32 = 10;
+/// The shelf sits flush with the screen edge.
+const BOTTOM_GAP: i32 = 0;
 /// Room above the shelf that the context menu occupies. It is reserved
 /// permanently: resizing the window on demand makes the WebView paint its old
 /// frame at the top of the taller client area, which reads as a flicker.

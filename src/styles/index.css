@@ -1505,8 +1505,8 @@ body:has(.mb) {
 /* macOS shows the app name above the icon while hovering. */
 .dock-hover-label {
   position: absolute;
-  /* Clear the magnified icon, which grows well above the 52px item box. */
-  bottom: calc(100% + 34px);
+  /* Clear the magnified icon when magnification is on; sit close otherwise. */
+  bottom: calc(100% + var(--dock-label-lift, 9px));
   z-index: 3;
   left: 50%;
   transform: translateX(-50%);

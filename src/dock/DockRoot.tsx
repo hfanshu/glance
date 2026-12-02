@@ -444,6 +444,12 @@ export function DockRoot() {
       <div
         className="dock-bar"
         data-dragging={dragIndex !== null}
+        style={
+          {
+            // The hover label only has to clear a magnified icon when the effect is on.
+            "--dock-label-lift": (state?.magnification ?? 1) > 1.01 ? "34px" : "9px",
+          } as React.CSSProperties
+        }
         onContextMenu={(event) => {
           // Icons and the "+" button handle their own context menu.
           if ((event.target as HTMLElement).closest(".dock-item, .dock-add")) return;

@@ -35,7 +35,7 @@ impl Default for DockConfig {
             enabled: true,
             menu_bar: true,
             auto_hide: false,
-            magnification: 1.55,
+            magnification: 1.0,
             pinned: default_pinned_apps(),
         }
     }
