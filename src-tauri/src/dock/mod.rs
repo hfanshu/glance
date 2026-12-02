@@ -747,6 +747,12 @@ pub fn sync_placement(app: &AppHandle) {
         shell::remove_appbar(hwnd);
     }
 
+    // Remember the layout this placement belongs to, so the watcher only reacts to
+    // real changes.
+    if let Ok(mut slot) = LAST_LAYOUT.lock() {
+        *slot = Some(layout_signature());
+    }
+
     let reserve = (APPBAR_RESERVE as f64 * primary.scale).round() as i32;
     // Add the strip back only when the work area still shows it as reserved. If
     // the shell dropped our app bar (a crashed webview takes the window, and the
@@ -773,6 +779,26 @@ pub fn sync_placement(app: &AppHandle) {
     apply_geometry(app, &window, width, height);
 }
 
+/// Signature of the whole display layout. Turning a display off and back on changes
+/// it — the primary may move to another screen, or the same screen may come back at
+/// different bounds — and the reserved strips have to be claimed again from scratch.
+static LAST_LAYOUT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn layout_signature() -> String {
+    let mut monitors = monitor::enumerate();
+    monitors.sort_by(|a, b| a.device.cmp(&b.device));
+    monitors
+        .iter()
+        .map(|m| {
+            format!(
+                "{}|{},{},{},{}|{}",
+                m.device, m.left, m.top, m.right, m.bottom, m.primary
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
 /// Watches the work area so a taskbar that appears or disappears moves the dock.
 pub fn watch_work_area(app: AppHandle) {
     std::thread::spawn(move || loop {
@@ -792,6 +818,26 @@ pub fn watch_work_area(app: AppHandle) {
         let Some(primary) = monitor::enumerate().into_iter().find(|m| m.primary) else {
             continue;
         };
+        // Any display topology change invalidates the reservation and the cached
+        // placement, whether it moved the primary or not.
+        let signature = layout_signature();
+        let changed = LAST_LAYOUT
+            .lock()
+            .map(|slot| slot.as_deref() != Some(signature.as_str()))
+            .unwrap_or(true);
+        if changed {
+            tracing::info!(
+                layout = %signature,
+                primary = %primary.device,
+                "display layout changed, re-placing dock and menu bar"
+            );
+            if let Ok(mut slot) = LAST_LAYOUT.lock() {
+                *slot = Some(signature);
+            }
+            reset_placement(&app);
+            continue;
+        }
+
         let expected = LAST_WORK_BOTTOM.load(std::sync::atomic::Ordering::Relaxed);
         if expected != i32::MIN && primary.work_bottom != expected {
             tracing::info!(
@@ -1013,4 +1059,17 @@ pub fn reveal_path(path: &str) -> bool {
         );
         result.0 as isize > 32
     }
+}
+/// Forgets the reservation and re-places every surface from the live monitor.
+fn reset_placement(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("dock") {
+        if let Ok(hwnd) = shell::hwnd_of(&window) {
+            shell::remove_appbar(hwnd);
+        }
+    }
+    note_window_destroyed();
+    sync_placement(app);
+    crate::menubar::reset_placement(app);
+    // Widget cards are absolute: pull any that the old layout left off-screen back in.
+    crate::app::recover_windows(app);
 }

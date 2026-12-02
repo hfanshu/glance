@@ -28,6 +28,20 @@ pub const MENU_WIDTH: i32 = 240;
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static RESERVED: AtomicBool = AtomicBool::new(false);
 
+/// Drops the reservation so the next place re-registers it: the monitor layout
+/// changed and the bar has to claim a fresh strip.
+pub fn reset_placement(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MENUBAR_LABEL) {
+        if let Ok(hwnd) = shell::hwnd_of(&window) {
+            shell::remove_appbar(hwnd);
+        }
+    }
+    RESERVED.store(false, Ordering::Relaxed);
+    if let Err(err) = ensure_window(app) {
+        tracing::warn!("menu bar reset failed: {err:#}");
+    }
+}
+
 pub fn ensure_window(app: &AppHandle) -> Result<()> {
     let state = app.state::<AppState>();
     let wanted = state.config.read(|cfg| cfg.dock.menu_bar);
