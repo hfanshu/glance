@@ -772,6 +772,20 @@ pub fn sync_placement(app: &AppHandle) {
     if shell::register_appbar(hwnd, primary.work_left, primary.work_right, base_bottom, reserve) {
         RESERVED_LOGICAL.store(APPBAR_RESERVE, Ordering::Relaxed);
         LAST_WORK_BOTTOM.store(base_bottom - reserve, Ordering::Relaxed);
+
+        // Claiming the strip shrinks the work area, and the shell then pulls our own
+        // window up into it — landing the shelf on the work-area bottom instead of
+        // the screen bottom. Re-assert once the move has settled.
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            for delay in [60u64, 240] {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                if let Some(window) = handle.get_webview_window("dock") {
+                    let (width, height) = window_size(0, 1.0);
+                    apply_geometry(&handle, &window, width, height);
+                }
+            }
+        });
     } else {
         LAST_WORK_BOTTOM.store(base_bottom, Ordering::Relaxed);
     }
