@@ -406,29 +406,34 @@ pub fn refresh(app: &AppHandle) {
 
 /// Brings an app to the front, or starts it when it is not running.
 pub fn activate(dock: &DockConfig, id: &str) -> Result<()> {
-    let windows = apps::list();
     let target = target_of(id);
+
+    // Toggle first, and decide it by process: the focused window is often a child
+    // (a WebView, a dialog) or a window the app list does not surface, and matching
+    // handles made "click again to put it away" miss for those apps.
+    let pids = apps::pids_for_path(&target);
+    if apps::is_foreground_pid(&pids) {
+        let handles = apps::windows_of_pids(&pids);
+        tracing::info!(?pids, windows = handles.len(), "dock activate: minimising");
+        for hwnd in handles {
+            apps::minimize(hwnd);
+        }
+        return Ok(());
+    }
+
+    let windows = apps::list();
     let owned: Vec<&apps::AppWindow> = windows
         .iter()
         .filter(|window| window.path.eq_ignore_ascii_case(&target))
         .collect();
 
     if !owned.is_empty() {
-        // Taskbar behaviour: a click while the app is already in front minimises
-        // it, so the same icon toggles between "show" and "put away".
-        let handles: Vec<isize> = owned.iter().map(|window| window.hwnd).collect();
-        if apps::is_foreground_of(&handles) {
-            for hwnd in handles {
-                apps::minimize(hwnd);
-            }
-            return Ok(());
-        }
-
         if let Some(window) = owned
             .iter()
             .find(|window| !window.minimized)
             .or_else(|| owned.first())
         {
+            tracing::info!(hwnd = window.hwnd, "dock activate: bringing forward");
             apps::activate(window.hwnd);
             return Ok(());
         }
@@ -438,12 +443,14 @@ pub fn activate(dock: &DockConfig, id: &str) -> Result<()> {
     // way to show them without spawning a second instance is to wake the hidden
     // window directly.
     if let Some(hwnd) = apps::hidden_window(&target) {
+        tracing::info!(hwnd, "dock activate: waking hidden window");
         if apps::restore_hidden_window(hwnd) {
             return Ok(());
         }
     }
 
     if dock.pinned.iter().any(|path| path.eq_ignore_ascii_case(id)) && apps::launch(id) {
+        tracing::info!("dock activate: launched");
         return Ok(());
     }
 

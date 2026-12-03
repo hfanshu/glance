@@ -263,6 +263,12 @@ fn is_plumbing_class(class: &str) -> bool {
         || class.starts_with("Base_")
         || class.starts_with("DisplayICC")
         || class.starts_with("Chrome_System")
+        // explorer.exe also owns the desktop and the taskbar; minimising those would
+        // hide the shell instead of the folder window the user clicked.
+        || matches!(
+            class,
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
 }
 
 struct HiddenCollector {
@@ -306,7 +312,7 @@ fn process_image(pid: u32) -> Option<String> {
     }
 }
 
-fn pids_for_path(target: &str) -> Vec<u32> {
+pub fn pids_for_path(target: &str) -> Vec<u32> {
     let mut pids = Vec::new();
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
@@ -405,5 +411,55 @@ pub fn is_foreground_of(hwnds: &[isize]) -> bool {
 pub fn minimize(hwnd: isize) {
     unsafe {
         let _ = ShowWindow(HWND(hwnd as *mut core::ffi::c_void), SW_MINIMIZE);
+    }
+}
+/// Every visible top-level window owned by these processes.
+pub fn windows_of_pids(pids: &[u32]) -> Vec<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::{GW_OWNER, GetWindow, IsWindowVisible};
+
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetTopWindow(None) };
+    while let Ok(current) = hwnd {
+        if current.is_invalid() {
+            break;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(current, Some(&mut pid));
+        }
+        if pids.contains(&pid)
+            && unsafe { IsWindowVisible(current).as_bool() }
+            && unsafe { GetWindow(current, GW_OWNER).unwrap_or_default().is_invalid() }
+            && !is_plumbing_class(&unsafe { class_name(current) })
+            // Shell hosts and helper windows have no title; only real app windows
+            // belong to the toggle.
+            && !unsafe { window_title(current) }.is_empty()
+        {
+            found.push(current.0 as isize);
+        }
+        match unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindow(current, windows::Win32::UI::WindowsAndMessaging::GW_HWNDNEXT) } {
+            Ok(next) if !next.is_invalid() => hwnd = Ok(next),
+            _ => break,
+        }
+    }
+    found
+}
+
+/// Is the foreground window owned by one of these processes?
+pub fn is_foreground_pid(pids: &[u32]) -> bool {
+    if pids.is_empty() {
+        return false;
+    }
+    unsafe {
+        let foreground = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+        if foreground.is_invalid() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(foreground, Some(&mut pid));
+        pid != 0 && pids.contains(&pid) && !is_plumbing_class(&class_name(foreground))
     }
 }
